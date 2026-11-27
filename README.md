@@ -18,6 +18,26 @@ The project focuses on backend architecture, REST API development, database mana
 - **Dashboard** — view monitoring information through a React-based interface.
 - **User Data Isolation** — users can access and manage only their own websites and monitoring data.
 
+
+
+## Screenshots
+
+### Dashboard
+![Dashboard](screenshots/dashboard.png)
+
+### Website Management
+![My Websites](screenshots/websites.png)
+
+### Monitoring History
+![Monitoring History](screenshots/history.png)
+
+### Incidents
+![Incidents](screenshots/incidents.png)
+
+### Settings
+![Settings](screenshots/settings.png)
+
+
 ## Tech Stack
 
 ### Backend
