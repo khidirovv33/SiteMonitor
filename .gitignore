@@ -1,0 +1,21 @@
+# Переменные окружения и пароли
+.env
+
+# Сборки и исполняемые файлы
+bin/
+dist/
+*.exe
+*.out
+
+# Файлы IDE
+.vscode/
+.idea/
+
+# Секреты и токены
+.env
+.env.*
+!.env.example
+token.txt
+
+# Тестовые артефакты
+coverage.out
