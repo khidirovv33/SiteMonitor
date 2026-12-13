@@ -433,6 +433,15 @@ button:disabled {
   font-weight: 500;
 }
 
+.info-banner {
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 500;
+}
+
 .muted {
   color: var(--muted);
 }
@@ -965,6 +974,22 @@ a.site-url:hover {
   border-radius: 14px;
   background: var(--primary-soft);
   color: var(--primary);
+}
+
+.empty-icon.danger {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.fullpage-center {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.fullpage-center > .card {
+  width: min(480px, 100%);
 }
 
 .empty-state h3 {

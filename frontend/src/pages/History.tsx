@@ -62,7 +62,7 @@ function History() {
         setLoadedAt(Date.now());
       })
       .catch((err) =>
-        setError(err instanceof Error ? err.message : "Не удалось загрузить историю"),
+        setError(err instanceof Error ? err.message : "Could not load history."),
       )
       .finally(() => setLoading(false));
   }, []);

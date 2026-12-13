@@ -40,7 +40,7 @@ function Settings() {
         setSaved(data);
       })
       .catch((err) =>
-        setError(err instanceof Error ? err.message : "Не удалось загрузить настройки"),
+        setError(err instanceof Error ? err.message : "Could not load settings."),
       )
       .finally(() => setLoading(false));
   }, []);

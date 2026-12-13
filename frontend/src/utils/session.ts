@@ -15,6 +15,30 @@ export function clearSession() {
   localStorage.removeItem(EMAIL_KEY);
 }
 
+// Время истечения JWT (в мс) из поля exp, или null, если его нет.
+export function tokenExpiresAt(token: string): number | null {
+  try {
+    const payload = token.split(".")[1];
+    const json = atob(payload.replace(/-/g, "+").replace(/_/g, "/"));
+    const exp = JSON.parse(json).exp;
+    return typeof exp === "number" ? exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+export type SessionState = "valid" | "missing" | "expired";
+
+// Проверка без запроса к серверу. Токен без exp считаем действующим:
+// если он недействителен, сервер ответит 401 и API-клиент разлогинит.
+export function getSessionState(now: number): SessionState {
+  const token = localStorage.getItem("token");
+  if (!token) return "missing";
+  const expiresAt = tokenExpiresAt(token);
+  if (expiresAt !== null && expiresAt <= now) return "expired";
+  return "valid";
+}
+
 export function getUserEmail(): string {
   return localStorage.getItem(EMAIL_KEY) ?? "";
 }

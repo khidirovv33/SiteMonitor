@@ -36,6 +36,7 @@ import {
   uptimePercent,
   type SiteStatus,
 } from "../utils/monitoring";
+import { usePolling } from "../utils/usePolling";
 
 type Filter = "all" | "up" | "slow" | "down";
 
@@ -117,7 +118,7 @@ function SiteFormModal({
         : await siteService.create(payload);
       onSaved(saved, !site);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Не удалось сохранить сайт");
+      setError(err instanceof Error ? err.message : "Could not save the website.");
       setSaving(false);
     }
   }
@@ -219,9 +220,10 @@ function Websites() {
         .then(([sitesData, resultsData]) => {
           setSites(sitesData ?? []);
           setResults(resultsData ?? []);
+          setError("");
         })
         .catch((err) =>
-          setError(err instanceof Error ? err.message : "Не удалось загрузить сайты"),
+          setError(err instanceof Error ? err.message : "Could not load websites."),
         )
         .finally(() => setLoading(false)),
     [],
@@ -230,6 +232,9 @@ function Websites() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Данные обновляются раз в минуту, пока вкладка открыта.
+  usePolling(load);
 
   const bySite = useMemo(() => groupBySite(results), [results]);
 
@@ -340,6 +345,8 @@ function Websites() {
 
       {error && <ErrorBanner message={error} />}
 
+      {/* Если данные не загрузились, показываем только ошибку. */}
+      {!(error && sites.length === 0) && (
       <div className="card">
         {loading ? (
           <SkeletonRows rows={5} />
@@ -469,6 +476,7 @@ function Websites() {
           </>
         )}
       </div>
+      )}
 
       {formOpen && (
         <SiteFormModal

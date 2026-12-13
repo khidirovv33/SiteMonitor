@@ -28,6 +28,7 @@ import {
   incidentDuration,
   type Incident,
 } from "../utils/monitoring";
+import { usePolling } from "../utils/usePolling";
 
 type Tab = "active" | "resolved" | "all";
 
@@ -64,9 +65,10 @@ function Incidents() {
         .then((data) => {
           setResults(data ?? []);
           setNow(Date.now());
+          setError("");
         })
         .catch((err) =>
-          setError(err instanceof Error ? err.message : "Не удалось загрузить инциденты"),
+          setError(err instanceof Error ? err.message : "Could not load incidents."),
         )
         .finally(() => setLoading(false)),
     [],
@@ -75,6 +77,9 @@ function Incidents() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Данные обновляются раз в минуту, пока вкладка открыта.
+  usePolling(load);
 
   const incidents = useMemo(() => buildIncidents(results), [results]);
   const active = incidents.filter((i) => i.end === null);
@@ -136,7 +141,8 @@ function Incidents() {
 
       {error && <ErrorBanner message={error} />}
 
-      {!loading && (
+      {/* Если данные не загрузились, показываем только ошибку. */}
+      {!loading && !(error && results.length === 0) && (
         <div className="stats-grid three">
           <div className="card stat-card">
             <div className="stat-top">
@@ -184,6 +190,7 @@ function Incidents() {
         </div>
       )}
 
+      {!(error && results.length === 0) && (
       <div className="card">
         <div className="card-header">
           <div>
@@ -295,6 +302,7 @@ function Incidents() {
           </div>
         )}
       </div>
+      )}
 
       <Toast toast={toast} onClose={closeToast} />
     </div>

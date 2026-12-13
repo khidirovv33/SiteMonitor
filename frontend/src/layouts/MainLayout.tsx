@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import {
   LayoutDashboard,
   Globe,
@@ -14,7 +14,10 @@ import {
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 
 import { checkResultService } from "../services/checkResultService";
+import ErrorBoundary from "../components/ErrorBoundary";
+import { SkeletonRows } from "../components/ui";
 import { getStatus, groupBySite } from "../utils/monitoring";
+import { usePolling } from "../utils/usePolling";
 import {
   clearSession,
   getDisplayName,
@@ -41,19 +44,27 @@ function MainLayout() {
   const email = getUserEmail();
   const name = getDisplayName() || "Account";
 
-  // Счётчик активных инцидентов обновляется при каждом переходе.
+  // Счётчик активных инцидентов: при каждом переходе и раз в минуту.
+  const loadIncidentCount = useCallback(
+    () =>
+      checkResultService
+        .getAll()
+        .then((results) => {
+          let count = 0;
+          for (const checks of groupBySite(results).values()) {
+            if (getStatus(checks[0]) === "down") count += 1;
+          }
+          setActiveIncidents(count);
+        })
+        .catch(() => setActiveIncidents(0)),
+    [],
+  );
+
   useEffect(() => {
-    checkResultService
-      .getAll()
-      .then((results) => {
-        let count = 0;
-        for (const checks of groupBySite(results).values()) {
-          if (getStatus(checks[0]) === "down") count += 1;
-        }
-        setActiveIncidents(count);
-      })
-      .catch(() => setActiveIncidents(0));
-  }, [location.pathname]);
+    loadIncidentCount();
+  }, [location.pathname, loadIncidentCount]);
+
+  usePolling(loadIncidentCount);
 
   function handleLogout() {
     clearSession();
@@ -139,7 +150,17 @@ function MainLayout() {
       </aside>
 
       <main className="main-content">
-        <Outlet />
+        <ErrorBoundary key={location.pathname}>
+          <Suspense
+            fallback={
+              <div className="card">
+                <SkeletonRows rows={6} />
+              </div>
+            }
+          >
+            <Outlet />
+          </Suspense>
+        </ErrorBoundary>
       </main>
     </div>
   );

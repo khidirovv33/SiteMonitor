@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { Activity, BarChart3, BellRing, Clock } from "lucide-react";
 
 import { apiRequest } from "../services/api";
 import { ErrorBanner } from "../components/ui";
-import { saveSession } from "../utils/session";
+import { getSessionState, saveSession } from "../utils/session";
 
 interface LoginResponse {
   message: string;
@@ -18,6 +18,8 @@ interface LoginResponse {
 
 function Login() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const expired = searchParams.get("expired") === "1";
 
   const [isRegister, setIsRegister] = useState(false);
   const [email, setEmail] = useState("");
@@ -33,7 +35,7 @@ function Login() {
     setError("");
 
     if (isRegister && password !== confirmPassword) {
-      setError("Пароли не совпадают");
+      setError("Passwords do not match.");
       return;
     }
 
@@ -55,7 +57,7 @@ function Login() {
       saveSession(data.token, data.user?.email ?? email);
       navigate("/");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Произошла ошибка");
+      setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -66,6 +68,11 @@ function Login() {
     setError("");
     setPassword("");
     setConfirmPassword("");
+  }
+
+  // Уже вошли — сразу на Dashboard.
+  if (getSessionState(new Date().getTime()) === "valid") {
+    return <Navigate to="/" replace />;
   }
 
   return (
@@ -87,6 +94,10 @@ function Login() {
               ? "Create your SiteMonitor account"
               : "Sign in to your SiteMonitor account"}
           </p>
+
+          {expired && !error && (
+            <div className="info-banner">Your session has expired. Please sign in again.</div>
+          )}
 
           <form onSubmit={handleSubmit}>
             <div className="form-group">

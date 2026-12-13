@@ -41,6 +41,7 @@ import {
   isSuccessful,
   uptimePercent,
 } from "../utils/monitoring";
+import { usePolling } from "../utils/usePolling";
 import { getDisplayName } from "../utils/session";
 
 type Range = "24h" | "7d" | "30d";
@@ -142,6 +143,9 @@ function Dashboard() {
     load();
   }, [load]);
 
+  // Данные обновляются раз в минуту, пока вкладка открыта.
+  usePolling(load);
+
   async function checkAll() {
     setChecking(true);
     const outcomes = await Promise.allSettled(sites.map((s) => siteService.check(s.id)));
@@ -225,7 +229,7 @@ function Dashboard() {
         <div className="card">
           <SkeletonRows rows={6} />
         </div>
-      ) : sites.length === 0 && !error ? (
+      ) : sites.length === 0 && error ? null : sites.length === 0 ? (
         <div className="card">
           <EmptyState
             icon={<Globe size={26} />}
