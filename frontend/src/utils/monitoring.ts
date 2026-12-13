@@ -23,27 +23,6 @@ export function getStatus(result?: CheckResult | null): SiteStatus {
   return "up";
 }
 
-// Группирует проверки по сайту. API отдаёт их по checked_at DESC,
-// поэтому первая проверка в каждой группе — самая свежая.
-export function groupBySite(results: CheckResult[]): Map<number, CheckResult[]> {
-  const map = new Map<number, CheckResult[]>();
-
-  for (const result of results) {
-    const list = map.get(result.site_id);
-    if (list) list.push(result);
-    else map.set(result.site_id, [result]);
-  }
-
-  for (const list of map.values()) {
-    list.sort(
-      (a, b) =>
-        new Date(b.checked_at).getTime() - new Date(a.checked_at).getTime(),
-    );
-  }
-
-  return map;
-}
-
 // Процент успешных проверок или null, если проверок нет.
 export function uptimePercent(results: CheckResult[]): number | null {
   if (results.length === 0) return null;
@@ -131,45 +110,6 @@ export interface Incident {
   end: string | null; // null — инцидент ещё идёт
   failedChecks: number;
   lastError: CheckResult;
-}
-
-// Инцидент — серия подряд идущих неудачных проверок одного сайта.
-export function buildIncidents(results: CheckResult[]): Incident[] {
-  const incidents: Incident[] = [];
-
-  for (const [siteId, list] of groupBySite(results)) {
-    const chronological = [...list].reverse();
-    let current: Incident | null = null;
-
-    for (const check of chronological) {
-      if (!isSuccessful(check)) {
-        if (!current) {
-          current = {
-            key: `${siteId}-${check.id}`,
-            siteId,
-            siteName: check.site_name,
-            siteUrl: check.site_url,
-            start: check.checked_at,
-            end: null,
-            failedChecks: 0,
-            lastError: check,
-          };
-        }
-        current.failedChecks += 1;
-        current.lastError = check;
-      } else if (current) {
-        current.end = check.checked_at;
-        incidents.push(current);
-        current = null;
-      }
-    }
-
-    if (current) incidents.push(current);
-  }
-
-  return incidents.sort(
-    (a, b) => new Date(b.start).getTime() - new Date(a.start).getTime(),
-  );
 }
 
 export function incidentDuration(incident: Incident): number {

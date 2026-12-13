@@ -239,6 +239,18 @@ Response of `/search`:
 
 `total` counts the rows matching every filter; `counts` ignores `result` so the UI can show a number on each filter button.
 
+## Summary API
+
+Dashboard, My Websites, Incidents and the sidebar counter use ready-made summaries, so no page downloads the full check history.
+
+| Endpoint | Description |
+| --- | --- |
+| `GET /stats/sites?recent=36` | The user's websites, each with its latest checks (newest first, `recent` 1–100, default 36) |
+| `GET /stats/overview?range=24h` | Uptime over 30 days and average response over 24 hours, each with the previous period; response-time chart for `24h` (hourly), `7d` (6-hour) or `30d` (daily) |
+| `GET /incidents?from=&active=true&limit=200` | Incidents (runs of consecutive failed checks) that were still going on after `from` (default: 60 days ago), newest first; `active=true` returns only ongoing ones |
+
+Incidents are found in SQL with window functions. For each website the query starts at its last successful check before `from`, so it does not scan the whole history and an incident that began earlier is still returned in full.
+
 ## Database
 
 SiteMonitor uses PostgreSQL to store application data, including:

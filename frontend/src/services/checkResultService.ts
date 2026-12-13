@@ -1,5 +1,5 @@
 import { apiDownload, apiRequest } from "./api";
-import type { CheckResult, CheckResultPage, HistoryQuery } from "../types/checkResult";
+import type { CheckResultPage, HistoryQuery } from "../types/checkResult";
 
 // Параметры фильтров истории для /check-results/search и /export.
 export function historyParams(query: HistoryQuery): URLSearchParams {
@@ -19,10 +19,6 @@ function withParams(path: string, params: URLSearchParams) {
 }
 
 export const checkResultService = {
-  getAll(): Promise<CheckResult[]> {
-    return apiRequest<CheckResult[]>("/check-results");
-  },
-
   // Страница истории: фильтрация и пагинация на сервере.
   search(query: HistoryQuery): Promise<CheckResultPage> {
     return apiRequest<CheckResultPage>(withParams("/check-results/search", historyParams(query)));

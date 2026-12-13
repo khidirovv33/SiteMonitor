@@ -13,10 +13,10 @@ import {
 } from "lucide-react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 
-import { checkResultService } from "../services/checkResultService";
+import { statsService } from "../services/statsService";
 import ErrorBoundary from "../components/ErrorBoundary";
 import { SkeletonRows } from "../components/ui";
-import { getStatus, groupBySite } from "../utils/monitoring";
+import { getStatus } from "../utils/monitoring";
 import { usePolling } from "../utils/usePolling";
 import {
   clearSession,
@@ -47,15 +47,11 @@ function MainLayout() {
   // Счётчик активных инцидентов: при каждом переходе и раз в минуту.
   const loadIncidentCount = useCallback(
     () =>
-      checkResultService
-        .getAll()
-        .then((results) => {
-          let count = 0;
-          for (const checks of groupBySite(results).values()) {
-            if (getStatus(checks[0]) === "down") count += 1;
-          }
-          setActiveIncidents(count);
-        })
+      statsService
+        .sites(1)
+        .then((sites) =>
+          setActiveIncidents(sites.filter((s) => getStatus(s.recent[0]) === "down").length),
+        )
         .catch(() => setActiveIncidents(0)),
     [],
   );

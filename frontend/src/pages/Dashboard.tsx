@@ -19,9 +19,8 @@ import {
 } from "recharts";
 
 import { siteService } from "../services/siteService";
-import { checkResultService } from "../services/checkResultService";
-import type { Site } from "../types/site";
-import type { CheckResult } from "../types/checkResult";
+import { statsService } from "../services/statsService";
+import type { ChartRange, Overview, SiteWithChecks } from "../types/stats";
 import {
   EmptyState,
   ErrorBanner,
@@ -32,44 +31,19 @@ import {
   type ToastData,
 } from "../components/ui";
 import {
-  buildIncidents,
   formatDuration,
   formatPercent,
   getStatus,
-  groupBySite,
   incidentDuration,
-  isSuccessful,
   uptimePercent,
+  type Incident,
 } from "../utils/monitoring";
 import { usePolling } from "../utils/usePolling";
 import { getDisplayName } from "../utils/session";
 
-type Range = "24h" | "7d" | "30d";
+type Range = ChartRange;
 
-const HOUR = 60 * 60 * 1000;
-const DAY = 24 * HOUR;
-
-const RANGES: Record<Range, { span: number; bucket: number }> = {
-  "24h": { span: DAY, bucket: HOUR },
-  "7d": { span: 7 * DAY, bucket: 6 * HOUR },
-  "30d": { span: 30 * DAY, bucket: DAY },
-};
-
-function inWindow(results: CheckResult[], from: number, to: number) {
-  return results.filter((r) => {
-    const t = new Date(r.checked_at).getTime();
-    return t >= from && t < to;
-  });
-}
-
-function average(values: number[]): number | null {
-  if (values.length === 0) return null;
-  return Math.round(values.reduce((sum, v) => sum + v, 0) / values.length);
-}
-
-function avgResponse(results: CheckResult[]) {
-  return average(results.filter(isSuccessful).map((r) => r.response_time_ms));
-}
+const RANGE_LABELS: Range[] = ["24h", "7d", "30d"];
 
 interface ChartPoint {
   time: number;
@@ -112,31 +86,36 @@ function formatTick(time: number, range: Range, full = false) {
 function Dashboard() {
   const navigate = useNavigate();
 
-  const [sites, setSites] = useState<Site[]>([]);
-  const [results, setResults] = useState<CheckResult[]>([]);
+  const [statuses, setStatuses] = useState<SiteWithChecks[]>([]);
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [activeIncidents, setActiveIncidents] = useState<Incident[]>([]);
   const [loading, setLoading] = useState(true);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState("");
   const [range, setRange] = useState<Range>("24h");
   const [toast, setToast] = useState<ToastData | null>(null);
-  const [now, setNow] = useState(() => Date.now());
   const closeToast = useCallback(() => setToast(null), []);
 
-  // Состояние меняется только в колбэках промиса, после ответа API.
+  // Сводки считает сервер: последние 26 проверок каждого сайта,
+  // аптайм, средний ответ, точки графика и текущие инциденты.
   const load = useCallback(
     () =>
-      Promise.all([siteService.getAll(), checkResultService.getAll()])
-        .then(([sitesData, resultsData]) => {
-          setSites(sitesData ?? []);
-          setResults(resultsData ?? []);
-          setNow(Date.now());
+      Promise.all([
+        statsService.sites(26),
+        statsService.overview(range),
+        statsService.incidents({ activeOnly: true }),
+      ])
+        .then(([sitesData, overviewData, incidentsData]) => {
+          setStatuses(sitesData ?? []);
+          setOverview(overviewData);
+          setActiveIncidents(incidentsData);
           setError("");
         })
         .catch((err) =>
           setError(err instanceof Error ? err.message : "Failed to load dashboard data"),
         )
         .finally(() => setLoading(false)),
-    [],
+    [range],
   );
 
   useEffect(() => {
@@ -145,6 +124,8 @@ function Dashboard() {
 
   // Данные обновляются раз в минуту, пока вкладка открыта.
   usePolling(load);
+
+  const sites = statuses.map((s) => s.site);
 
   async function checkAll() {
     setChecking(true);
@@ -160,38 +141,34 @@ function Dashboard() {
     );
   }
 
-  const bySite = useMemo(() => groupBySite(results), [results]);
-
-  const rows = sites.map((site) => {
-    const checks = bySite.get(site.id) ?? [];
-    return { site, checks, latest: checks[0], status: getStatus(checks[0]) };
-  });
+  const rows = statuses.map(({ site, recent }) => ({
+    site,
+    checks: recent,
+    latest: recent[0],
+    status: getStatus(recent[0]),
+  }));
 
   const operational = rows.filter((r) => r.status === "up" || r.status === "slow").length;
   const down = rows.filter((r) => r.status === "down");
 
-  // Аптайм за 30 дней и сравнение с предыдущими 30 днями.
-  const uptimeNow = uptimePercent(inWindow(results, now - 30 * DAY, now + 1));
-  const uptimePrev = uptimePercent(inWindow(results, now - 60 * DAY, now - 30 * DAY));
+  // Аптайм за 30 дней и средний ответ за сутки — со сравнением с прошлым периодом.
+  const uptimeNow = overview?.uptime.current ?? null;
+  const uptimePrev = overview?.uptime.previous ?? null;
+  const responseNow = overview?.response.current ?? null;
+  const responsePrev = overview?.response.previous ?? null;
 
-  // Среднее время ответа за 24 часа и сравнение с предыдущими сутками.
-  const responseNow = avgResponse(inWindow(results, now - DAY, now + 1));
-  const responsePrev = avgResponse(inWindow(results, now - 2 * DAY, now - DAY));
+  const longest = [...activeIncidents].sort(
+    (a, b) => incidentDuration(b) - incidentDuration(a),
+  )[0];
 
-  const activeIncidents = buildIncidents(results).filter((i) => i.end === null);
-  const longest = activeIncidents.sort((a, b) => incidentDuration(b) - incidentDuration(a))[0];
-
-  // Точки графика: среднее время успешных проверок в каждом интервале.
-  const chartData: ChartPoint[] = useMemo(() => {
-    const { span, bucket } = RANGES[range];
-    const start = Math.floor((now - span) / bucket) * bucket;
-    const points: ChartPoint[] = [];
-
-    for (let t = start; t <= now; t += bucket) {
-      points.push({ time: t, response: avgResponse(inWindow(results, t, t + bucket)) });
-    }
-    return points;
-  }, [results, range, now]);
+  const chartData: ChartPoint[] = useMemo(
+    () =>
+      (overview?.chart ?? []).map((p) => ({
+        time: new Date(p.time).getTime(),
+        response: p.avg_response_ms,
+      })),
+    [overview],
+  );
 
   const hasChartData = chartData.some((p) => p.response !== null);
   const name = getDisplayName();
@@ -337,7 +314,7 @@ function Dashboard() {
                   <p>Average across all websites, milliseconds</p>
                 </div>
                 <div className="segmented">
-                  {(Object.keys(RANGES) as Range[]).map((key) => (
+                  {RANGE_LABELS.map((key) => (
                     <button
                       key={key}
                       className={range === key ? "active" : ""}

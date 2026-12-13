@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   Globe,
@@ -13,9 +13,9 @@ import {
 } from "lucide-react";
 
 import { siteService } from "../services/siteService";
-import { checkResultService } from "../services/checkResultService";
+import { statsService } from "../services/statsService";
 import type { Site } from "../types/site";
-import type { CheckResult } from "../types/checkResult";
+import type { SiteWithChecks } from "../types/stats";
 import {
   EmptyState,
   ErrorBanner,
@@ -31,7 +31,6 @@ import {
 import {
   formatPercent,
   getStatus,
-  groupBySite,
   timeAgo,
   uptimePercent,
   type SiteStatus,
@@ -197,8 +196,7 @@ function SiteFormModal({
 function Websites() {
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [sites, setSites] = useState<Site[]>([]);
-  const [results, setResults] = useState<CheckResult[]>([]);
+  const [statuses, setStatuses] = useState<SiteWithChecks[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -216,10 +214,11 @@ function Websites() {
   // Состояние меняется только в колбэках промиса, после ответа API.
   const load = useCallback(
     () =>
-      Promise.all([siteService.getAll(), checkResultService.getAll()])
-        .then(([sitesData, resultsData]) => {
-          setSites(sitesData ?? []);
-          setResults(resultsData ?? []);
+      // Сайты и 36 последних проверок каждого — для статуса и полоски аптайма.
+      statsService
+        .sites(36)
+        .then((data) => {
+          setStatuses(data ?? []);
           setError("");
         })
         .catch((err) =>
@@ -236,12 +235,14 @@ function Websites() {
   // Данные обновляются раз в минуту, пока вкладка открыта.
   usePolling(load);
 
-  const bySite = useMemo(() => groupBySite(results), [results]);
+  const sites = statuses.map((s) => s.site);
 
-  const rows = sites.map((site) => {
-    const checks = bySite.get(site.id) ?? [];
-    return { site, checks, latest: checks[0], status: getStatus(checks[0]) };
-  });
+  const rows = statuses.map(({ site, recent }) => ({
+    site,
+    checks: recent,
+    latest: recent[0],
+    status: getStatus(recent[0]),
+  }));
 
   const counts: Record<Filter, number> = {
     all: rows.length,
@@ -285,7 +286,7 @@ function Websites() {
 
     try {
       await siteService.delete(target.id);
-      setSites((current) => current.filter((s) => s.id !== target.id));
+      setStatuses((current) => current.filter((s) => s.site.id !== target.id));
       setToast({ type: "success", title: "Website deleted", description: target.name });
     } catch (err) {
       setToast({

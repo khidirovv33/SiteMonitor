@@ -33,8 +33,10 @@ npm run dev
 - **Data.** Pages refresh every minute while the tab is visible and right
   after the user returns to the tab. The History page filters, paginates and
   exports on the server (`/check-results/search`, `/check-results/export`).
+  Dashboard, My Websites, Incidents and the sidebar counter use server
+  summaries (`/stats/sites`, `/stats/overview`, `/incidents`).
 - **Statuses.** A check is successful for HTTP 2xx/3xx without an error;
   successful responses slower than 1000 ms are shown as *Degraded*.
-  An incident is a run of consecutive failed checks of one website.
-  The logic lives in `src/utils/monitoring.ts` and is covered by tests.
+  An incident is a run of consecutive failed checks of one website; the
+  server finds them. Status helpers live in `src/utils/monitoring.ts`.
 - **Theme.** Light/dark, stored per device.

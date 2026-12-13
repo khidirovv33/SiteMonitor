@@ -1,12 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CheckResult } from "../types/checkResult";
+import { toIncident } from "../services/statsService";
 import {
-  buildIncidents,
   describeError,
   formatDuration,
   formatPercent,
   getStatus,
-  groupBySite,
   incidentDuration,
   isSuccessful,
   uptimePercent,
@@ -53,19 +52,6 @@ describe("isSuccessful / getStatus", () => {
   });
 });
 
-describe("groupBySite", () => {
-  it("groups by site and sorts newest first", () => {
-    const old = check({ site_id: 1, checked_at: at(0) });
-    const fresh = check({ site_id: 1, checked_at: at(30) });
-    const other = check({ site_id: 2, checked_at: at(10) });
-
-    const groups = groupBySite([old, other, fresh]);
-
-    expect(groups.get(1)?.map((c) => c.id)).toEqual([fresh.id, old.id]);
-    expect(groups.get(2)?.map((c) => c.id)).toEqual([other.id]);
-  });
-});
-
 describe("uptimePercent / formatPercent", () => {
   it("returns null without checks", () => {
     expect(uptimePercent([])).toBeNull();
@@ -80,7 +66,7 @@ describe("uptimePercent / formatPercent", () => {
   });
 });
 
-describe("buildIncidents", () => {
+describe("toIncident / incidentDuration", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(at(60)));
@@ -90,55 +76,46 @@ describe("buildIncidents", () => {
     vi.useRealTimers();
   });
 
-  it("joins consecutive failures into one resolved incident", () => {
-    const results = [
-      check({ checked_at: at(0) }),
-      check({ checked_at: at(5), status_code: 503 }),
-      check({ checked_at: at(10), status_code: 503 }),
-      check({ checked_at: at(15) }),
-    ];
+  it("maps an API incident and measures a resolved one", () => {
+    const lastError = check({ status_code: 503, checked_at: at(10) });
+    const incident = toIncident({
+      id: 41,
+      site_id: 3,
+      site_name: "Shop",
+      site_url: "https://shop.example",
+      started_at: at(5),
+      ended_at: at(15),
+      failed_checks: 2,
+      last_error: lastError,
+    });
 
-    const incidents = buildIncidents(results);
-
-    expect(incidents).toHaveLength(1);
-    expect(incidents[0].start).toBe(at(5));
-    expect(incidents[0].end).toBe(at(15));
-    expect(incidents[0].failedChecks).toBe(2);
-    expect(incidentDuration(incidents[0])).toBe(10 * 60 * 1000);
+    expect(incident).toEqual({
+      key: "3-41",
+      siteId: 3,
+      siteName: "Shop",
+      siteUrl: "https://shop.example",
+      start: at(5),
+      end: at(15),
+      failedChecks: 2,
+      lastError,
+    });
+    expect(incidentDuration(incident)).toBe(10 * 60 * 1000);
   });
 
-  it("keeps an incident open while the latest check fails", () => {
-    const results = [
-      check({ checked_at: at(0) }),
-      check({ checked_at: at(20), status_code: null, error_message: "timeout" }),
-    ];
-
-    const [incident] = buildIncidents(results);
+  it("measures an ongoing incident up to now", () => {
+    const incident = toIncident({
+      id: 1,
+      site_id: 1,
+      site_name: "Shop",
+      site_url: "https://shop.example",
+      started_at: at(20),
+      ended_at: null,
+      failed_checks: 1,
+      last_error: check({ status_code: null, error_message: "timeout" }),
+    });
 
     expect(incident.end).toBeNull();
     expect(incidentDuration(incident)).toBe(40 * 60 * 1000);
-  });
-
-  it("separates incidents per site and sorts newest first", () => {
-    const results = [
-      check({ site_id: 1, checked_at: at(0), status_code: 500 }),
-      check({ site_id: 1, checked_at: at(5) }),
-      check({ site_id: 2, checked_at: at(30), status_code: 500 }),
-    ];
-
-    const incidents = buildIncidents(results);
-
-    expect(incidents.map((i) => i.siteId)).toEqual([2, 1]);
-  });
-
-  it("works with checks in any order", () => {
-    const results = [
-      check({ checked_at: at(15) }),
-      check({ checked_at: at(5), status_code: 503 }),
-      check({ checked_at: at(0) }),
-    ];
-
-    expect(buildIncidents(results)[0].end).toBe(at(15));
   });
 });
 

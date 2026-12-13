@@ -28,6 +28,12 @@ type CheckResultService interface {
 	Export(ctx context.Context, filter model.CheckResultFilter) ([]model.CheckResult, error)
 }
 
+type StatsService interface {
+	SitesWithRecentChecks(ctx context.Context, userID int64, limit int) ([]model.SiteWithChecks, error)
+	Overview(ctx context.Context, userID int64, rangeName string) (*model.Overview, error)
+	Incidents(ctx context.Context, filter model.IncidentFilter) ([]model.Incident, error)
+}
+
 type NotificationService interface {
 	GetAllByUserID(ctx context.Context, userID int64) ([]model.Notification, error)
 }

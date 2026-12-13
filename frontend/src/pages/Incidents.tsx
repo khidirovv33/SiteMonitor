@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -11,9 +11,8 @@ import {
   Zap,
 } from "lucide-react";
 
-import { checkResultService } from "../services/checkResultService";
 import { siteService } from "../services/siteService";
-import type { CheckResult } from "../types/checkResult";
+import { statsService } from "../services/statsService";
 import {
   EmptyState,
   ErrorBanner,
@@ -22,7 +21,6 @@ import {
   type ToastData,
 } from "../components/ui";
 import {
-  buildIncidents,
   describeError,
   formatDuration,
   incidentDuration,
@@ -46,7 +44,7 @@ function formatWhen(date: string) {
 }
 
 function Incidents() {
-  const [results, setResults] = useState<CheckResult[]>([]);
+  const [incidents, setIncidents] = useState<Incident[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [tab, setTab] = useState<Tab>("active");
@@ -60,10 +58,11 @@ function Incidents() {
   // Состояние меняется только в колбэках промиса, после ответа API.
   const load = useCallback(
     () =>
-      checkResultService
-        .getAll()
+      // Инциденты за 60 дней: 30 для статистики и 30 для сравнения.
+      statsService
+        .incidents({ from: new Date(Date.now() - 60 * DAY) })
         .then((data) => {
-          setResults(data ?? []);
+          setIncidents(data);
           setNow(Date.now());
           setError("");
         })
@@ -81,7 +80,6 @@ function Incidents() {
   // Данные обновляются раз в минуту, пока вкладка открыта.
   usePolling(load);
 
-  const incidents = useMemo(() => buildIncidents(results), [results]);
   const active = incidents.filter((i) => i.end === null);
   const resolved = incidents.filter((i) => i.end !== null);
 
@@ -142,7 +140,7 @@ function Incidents() {
       {error && <ErrorBanner message={error} />}
 
       {/* Если данные не загрузились, показываем только ошибку. */}
-      {!loading && !(error && results.length === 0) && (
+      {!loading && !(error && incidents.length === 0) && (
         <div className="stats-grid three">
           <div className="card stat-card">
             <div className="stat-top">
@@ -190,12 +188,12 @@ function Incidents() {
         </div>
       )}
 
-      {!(error && results.length === 0) && (
+      {!(error && incidents.length === 0) && (
       <div className="card">
         <div className="card-header">
           <div>
             <h3>Timeline</h3>
-            <p>Latest incidents first</p>
+            <p>Last 60 days, latest first</p>
           </div>
         </div>
 
