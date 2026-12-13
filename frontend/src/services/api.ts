@@ -40,10 +40,8 @@ function handleExpiredSession() {
   }
 }
 
-export async function apiRequest<T>(
-  endpoint: string,
-  options: RequestInit = {},
-): Promise<T> {
+// Отправляет запрос с токеном и переводит ошибки в ApiError.
+async function send(endpoint: string, options: RequestInit = {}): Promise<Response> {
   const token = localStorage.getItem("token");
 
   let response: Response;
@@ -74,9 +72,24 @@ export async function apiRequest<T>(
     );
   }
 
+  return response;
+}
+
+export async function apiRequest<T>(
+  endpoint: string,
+  options: RequestInit = {},
+): Promise<T> {
+  const response = await send(endpoint, options);
+
   if (response.status === 204) {
     return undefined as T;
   }
 
   return response.json() as Promise<T>;
+}
+
+// Скачивает файл (например, CSV) с авторизацией.
+export async function apiDownload(endpoint: string): Promise<Blob> {
+  const response = await send(endpoint);
+  return response.blob();
 }

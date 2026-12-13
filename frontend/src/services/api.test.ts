@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { errorMessage } from "./api";
+import { historyParams } from "./checkResultService";
 import { tokenExpiresAt } from "../utils/session";
 
 function fakeJwt(payload: object) {
@@ -30,5 +31,31 @@ describe("tokenExpiresAt", () => {
   it("returns null for tokens without exp or broken tokens", () => {
     expect(tokenExpiresAt(fakeJwt({ user_id: 1 }))).toBeNull();
     expect(tokenExpiresAt("not-a-jwt")).toBeNull();
+  });
+});
+
+describe("historyParams", () => {
+  it("skips empty filters and the default result", () => {
+    expect(historyParams({ result: "all", search: "  " }).toString()).toBe("");
+  });
+
+  it("encodes all filters for the API", () => {
+    const params = historyParams({
+      siteId: 3,
+      result: "failed",
+      search: " my shop ",
+      from: "2026-12-06T10:00:00.000Z",
+      page: 2,
+      pageSize: 20,
+    });
+
+    expect(Object.fromEntries(params)).toEqual({
+      site_id: "3",
+      result: "failed",
+      q: "my shop",
+      from: "2026-12-06T10:00:00.000Z",
+      page: "2",
+      page_size: "20",
+    });
   });
 });

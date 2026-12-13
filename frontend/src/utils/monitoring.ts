@@ -177,17 +177,12 @@ export function incidentDuration(incident: Incident): number {
   return end - new Date(incident.start).getTime();
 }
 
-export function downloadCsv(filename: string, rows: (string | number)[][]) {
-  const csv = rows
-    .map((row) =>
-      row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","),
-    )
-    .join("\n");
-
-  const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
+// Сохраняет файл, полученный с сервера.
+export function saveFile(filename: string, blob: Blob) {
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
   link.download = filename;
   link.click();
-  URL.revokeObjectURL(link.href);
+  // Ссылку освобождаем после того, как браузер начал скачивание.
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }

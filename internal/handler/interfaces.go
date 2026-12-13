@@ -24,6 +24,8 @@ type CheckResultService interface {
 	Create(ctx context.Context, result *model.CheckResult) error
 	GetBySiteID(ctx context.Context, siteID int) ([]model.CheckResult, error)
 	GetAllByUserID(ctx context.Context, userID int64) ([]model.CheckResult, error)
+	Search(ctx context.Context, filter model.CheckResultFilter, page, pageSize int) (*model.CheckResultPage, error)
+	Export(ctx context.Context, filter model.CheckResultFilter) ([]model.CheckResult, error)
 }
 
 type NotificationService interface {

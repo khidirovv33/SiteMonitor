@@ -80,6 +80,8 @@ func New() (*App, error) {
 	mux.Handle("PATCH /sites/{id}", middleware.AuthMiddleware(http.HandlerFunc(siteHandler.Update), cfg.JWTSecret))
 	mux.Handle("DELETE /sites/{id}", middleware.AuthMiddleware(http.HandlerFunc(siteHandler.Delete), cfg.JWTSecret))
 	mux.Handle("GET /check-results", middleware.AuthMiddleware(http.HandlerFunc(checkResultHandler.GetAllByUserID), cfg.JWTSecret))
+	mux.Handle("GET /check-results/search", middleware.AuthMiddleware(http.HandlerFunc(checkResultHandler.Search), cfg.JWTSecret))
+	mux.Handle("GET /check-results/export", middleware.AuthMiddleware(http.HandlerFunc(checkResultHandler.Export), cfg.JWTSecret))
 	mux.Handle("GET /notifications", middleware.AuthMiddleware(http.HandlerFunc(notificationHandler.GetAll), cfg.JWTSecret))
 	mux.Handle("GET /settings", middleware.AuthMiddleware(http.HandlerFunc(userSettingsHandler.Get), cfg.JWTSecret))
 	mux.Handle("PATCH /settings", middleware.AuthMiddleware(http.HandlerFunc(userSettingsHandler.Update), cfg.JWTSecret))

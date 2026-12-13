@@ -31,7 +31,8 @@ npm run dev
   (by its `exp`) or any `401` from the API signs the user out and opens
   `/login?expired=1`.
 - **Data.** Pages refresh every minute while the tab is visible and right
-  after the user returns to the tab.
+  after the user returns to the tab. The History page filters, paginates and
+  exports on the server (`/check-results/search`, `/check-results/export`).
 - **Statuses.** A check is successful for HTTP 2xx/3xx without an error;
   successful responses slower than 1000 ms are shown as *Degraded*.
   An incident is a run of consecutive failed checks of one website.

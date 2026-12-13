@@ -917,6 +917,11 @@ a.site-url:hover {
   color: var(--muted);
 }
 
+.table-wrap.is-fetching {
+  opacity: 0.55;
+  transition: opacity 0.15s;
+}
+
 .pagination {
   display: flex;
   align-items: center;

@@ -27,6 +27,14 @@ func (m *MockCheckResultRepository) GetByID(ctx context.Context, id int) (*model
 	return m.result, m.err
 }
 
+func (m *MockCheckResultRepository) Search(ctx context.Context, filter model.CheckResultFilter) ([]model.CheckResult, error) {
+	return m.results, m.err
+}
+
+func (m *MockCheckResultRepository) Count(ctx context.Context, filter model.CheckResultFilter) (model.CheckResultCounts, error) {
+	return model.CheckResultCounts{}, m.err
+}
+
 func TestCheckResultService_Create(t *testing.T) {
 	repo := &MockCheckResultRepository{}
 	service := NewCheckResultService(repo)
