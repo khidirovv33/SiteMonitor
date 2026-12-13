@@ -1,19 +1,13 @@
-
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import {
   Globe,
-  Activity,
+  CheckCircle2,
   Clock,
   AlertTriangle,
+  Plus,
+  RefreshCw,
 } from "lucide-react";
-
-import { useEffect, useState } from "react";
-
-import { siteService } from "../services/siteService";
-import { checkResultService } from "../services/checkResultService";
-
-import type { Site } from "../types/site";
-import type { CheckResult } from "../types/checkResult";
-
 import {
   AreaChart,
   Area,
@@ -24,327 +18,418 @@ import {
   ResponsiveContainer,
 } from "recharts";
 
-function Dashboard() {
-  const [sites, setSites] = useState<Site[]>([]);
-  const [checkResults, setCheckResults] = useState<CheckResult[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+import { siteService } from "../services/siteService";
+import { checkResultService } from "../services/checkResultService";
+import type { Site } from "../types/site";
+import type { CheckResult } from "../types/checkResult";
+import {
+  EmptyState,
+  ErrorBanner,
+  SkeletonRows,
+  StatusDot,
+  Toast,
+  UptimeBar,
+  type ToastData,
+} from "../components/ui";
+import {
+  buildIncidents,
+  formatDuration,
+  formatPercent,
+  getStatus,
+  groupBySite,
+  incidentDuration,
+  isSuccessful,
+  uptimePercent,
+} from "../utils/monitoring";
+import { getDisplayName } from "../utils/session";
 
-  useEffect(() => {
-    const loadDashboard = async () => {
-      try {
-        setLoading(true);
-        setError("");
+type Range = "24h" | "7d" | "30d";
 
-        const [sitesData, resultsData] = await Promise.all([
-          siteService.getAll(),
-          checkResultService.getAll(),
-        ]);
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
 
-        setSites(sitesData);
-        setCheckResults(resultsData);
-      } catch (err) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Failed to load dashboard data"
-        );
-      } finally {
-        setLoading(false);
-      }
-    };
+const RANGES: Record<Range, { span: number; bucket: number }> = {
+  "24h": { span: DAY, bucket: HOUR },
+  "7d": { span: 7 * DAY, bucket: 6 * HOUR },
+  "30d": { span: 30 * DAY, bucket: DAY },
+};
 
-    loadDashboard();
-  }, []);
-
-  // Получаем последнюю проверку каждого сайта.
-  // API возвращает проверки в порядке checked_at DESC.
-  const latestResults = sites.map((site) => {
-    const latest = checkResults.find(
-      (result) => result.site_id === site.id
-    );
-
-    return {
-      ...site,
-      latest,
-    };
+function inWindow(results: CheckResult[], from: number, to: number) {
+  return results.filter((r) => {
+    const t = new Date(r.checked_at).getTime();
+    return t >= from && t < to;
   });
+}
 
-  // Проверяем, успешна ли последняя проверка.
-  const isSuccessful = (result?: CheckResult) => {
-    return Boolean(
-      result &&
-      result.status_code !== null &&
-      result.status_code >= 200 &&
-      result.status_code < 400 &&
-      !result.error_message
-    );
-  };
+function average(values: number[]): number | null {
+  if (values.length === 0) return null;
+  return Math.round(values.reduce((sum, v) => sum + v, 0) / values.length);
+}
 
-  // Количество работающих сайтов.
-  const operationalCount = latestResults.filter(
-    (site) => isSuccessful(site.latest)
-  ).length;
+function avgResponse(results: CheckResult[]) {
+  return average(results.filter(isSuccessful).map((r) => r.response_time_ms));
+}
 
-  // Количество сайтов с ошибками.
-  const incidentCount = latestResults.filter(
-    (site) => site.latest && !isSuccessful(site.latest)
-  ).length;
+interface ChartPoint {
+  time: number;
+  response: number | null;
+}
 
-  // Среднее время ответа успешных проверок.
-  const successfulResults = latestResults
-    .filter((site) => isSuccessful(site.latest))
-    .map((site) => site.latest!.response_time_ms);
-
-  const averageResponseTime =
-    successfulResults.length > 0
-      ? Math.round(
-          successfulResults.reduce((sum, time) => sum + time, 0) /
-            successfulResults.length
-        )
-      : 0;
-
-  // Показатели Dashboard.
-  const stats = [
-    {
-      title: "Monitored Websites",
-      value: sites.length.toString(),
-      description: "Websites under monitoring",
-      icon: Globe,
-      color: "blue",
-    },
-    {
-      title: "Operational Websites",
-      value: operationalCount.toString(),
-      description: "Last check successful",
-      icon: Activity,
-      color: "green",
-    },
-    {
-      title: "Avg. Response Time",
-      value: `${averageResponseTime} ms`,
-      description: "Across successful checks",
-      icon: Clock,
-      color: "purple",
-    },
-    {
-      title: "Active Incidents",
-      value: incidentCount.toString(),
-      description: "Websites needing attention",
-      icon: AlertTriangle,
-      color: "red",
-    },
-  ];
-
-  // Последние 7 проверок для графика.
-  const responseData = checkResults
-    .slice(0, 7)
-    .reverse()
-    .map((result) => ({
-      time: new Date(result.checked_at).toLocaleTimeString("ru-RU", {
-        hour: "2-digit",
-        minute: "2-digit",
-      }),
-      response: result.response_time_ms,
-    }));
-
-  // Форматируем дату последней проверки.
-  const formatLastChecked = (date: string) => {
-    return new Date(date).toLocaleString("ru-RU", {
-      day: "2-digit",
-      month: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  };
+function ChartTooltip({
+  active,
+  payload,
+  range,
+}: {
+  active?: boolean;
+  payload?: { payload: ChartPoint }[];
+  range: Range;
+}) {
+  if (!active || !payload?.length) return null;
+  const point = payload[0].payload;
+  if (point.response === null) return null;
 
   return (
-    <div className="dashboard">
+    <div className="chart-tooltip">
+      <span>{formatTick(point.time, range, true)}</span>
+      <strong>{point.response} ms</strong>
+    </div>
+  );
+}
+
+function formatTick(time: number, range: Range, full = false) {
+  const date = new Date(time);
+  if (range === "24h") {
+    return date.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  }
+  return date.toLocaleString("ru-RU", {
+    day: "2-digit",
+    month: "2-digit",
+    ...(full || range === "7d" ? { hour: "2-digit", minute: "2-digit" } : {}),
+  });
+}
+
+function Dashboard() {
+  const navigate = useNavigate();
+
+  const [sites, setSites] = useState<Site[]>([]);
+  const [results, setResults] = useState<CheckResult[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState("");
+  const [range, setRange] = useState<Range>("24h");
+  const [toast, setToast] = useState<ToastData | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const closeToast = useCallback(() => setToast(null), []);
+
+  // Состояние меняется только в колбэках промиса, после ответа API.
+  const load = useCallback(
+    () =>
+      Promise.all([siteService.getAll(), checkResultService.getAll()])
+        .then(([sitesData, resultsData]) => {
+          setSites(sitesData ?? []);
+          setResults(resultsData ?? []);
+          setNow(Date.now());
+          setError("");
+        })
+        .catch((err) =>
+          setError(err instanceof Error ? err.message : "Failed to load dashboard data"),
+        )
+        .finally(() => setLoading(false)),
+    [],
+  );
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function checkAll() {
+    setChecking(true);
+    const outcomes = await Promise.allSettled(sites.map((s) => siteService.check(s.id)));
+    await load();
+    setChecking(false);
+
+    const failed = outcomes.filter((o) => o.status === "rejected").length;
+    setToast(
+      failed
+        ? { type: "error", title: "Some checks failed to run", description: `${failed} of ${sites.length} requests returned an error.` }
+        : { type: "success", title: "All websites checked", description: `${sites.length} fresh results saved.` },
+    );
+  }
+
+  const bySite = useMemo(() => groupBySite(results), [results]);
+
+  const rows = sites.map((site) => {
+    const checks = bySite.get(site.id) ?? [];
+    return { site, checks, latest: checks[0], status: getStatus(checks[0]) };
+  });
+
+  const operational = rows.filter((r) => r.status === "up" || r.status === "slow").length;
+  const down = rows.filter((r) => r.status === "down");
+
+  // Аптайм за 30 дней и сравнение с предыдущими 30 днями.
+  const uptimeNow = uptimePercent(inWindow(results, now - 30 * DAY, now + 1));
+  const uptimePrev = uptimePercent(inWindow(results, now - 60 * DAY, now - 30 * DAY));
+
+  // Среднее время ответа за 24 часа и сравнение с предыдущими сутками.
+  const responseNow = avgResponse(inWindow(results, now - DAY, now + 1));
+  const responsePrev = avgResponse(inWindow(results, now - 2 * DAY, now - DAY));
+
+  const activeIncidents = buildIncidents(results).filter((i) => i.end === null);
+  const longest = activeIncidents.sort((a, b) => incidentDuration(b) - incidentDuration(a))[0];
+
+  // Точки графика: среднее время успешных проверок в каждом интервале.
+  const chartData: ChartPoint[] = useMemo(() => {
+    const { span, bucket } = RANGES[range];
+    const start = Math.floor((now - span) / bucket) * bucket;
+    const points: ChartPoint[] = [];
+
+    for (let t = start; t <= now; t += bucket) {
+      points.push({ time: t, response: avgResponse(inWindow(results, t, t + bucket)) });
+    }
+    return points;
+  }, [results, range, now]);
+
+  const hasChartData = chartData.some((p) => p.response !== null);
+  const name = getDisplayName();
+
+  return (
+    <div>
       <div className="page-header">
         <div>
           <h1>Dashboard</h1>
           <p>
-            Welcome back, Muhammad. Here's what's happening with your websites.
+            Welcome back{name ? `, ${name}` : ""}. Here's what's happening with
+            your websites.
           </p>
         </div>
 
-        <button className="add-site-button">
-          + Add Website
-        </button>
+        <div className="header-actions">
+          <button
+            className="btn btn-secondary"
+            onClick={checkAll}
+            disabled={checking || sites.length === 0}
+          >
+            <RefreshCw size={16} className={checking ? "spin" : ""} />
+            {checking ? "Checking..." : "Check now"}
+          </button>
+          <button className="btn btn-primary" onClick={() => navigate("/websites?add=1")}>
+            <Plus size={16} />
+            Add Website
+          </button>
+        </div>
       </div>
 
-      {loading && <p>Loading dashboard data...</p>}
+      {error && <ErrorBanner message={error} />}
 
-      {error && <p>{error}</p>}
-
-      {!loading && !error && (
+      {loading ? (
+        <div className="card">
+          <SkeletonRows rows={6} />
+        </div>
+      ) : sites.length === 0 && !error ? (
+        <div className="card">
+          <EmptyState
+            icon={<Globe size={26} />}
+            title="No websites yet"
+            description="Add your first website and SiteMonitor will start checking it automatically."
+            action={
+              <button className="btn btn-primary" onClick={() => navigate("/websites?add=1")}>
+                <Plus size={16} />
+                Add your first website
+              </button>
+            }
+          />
+        </div>
+      ) : (
         <>
           <div className="stats-grid">
-            {stats.map((stat) => {
-              const Icon = stat.icon;
-
-              return (
-                <div className="stat-card" key={stat.title}>
-                  <div className={`stat-icon ${stat.color}`}>
-                    <Icon size={22} />
-                  </div>
-
-                  <p className="stat-title">{stat.title}</p>
-                  <h2>{stat.value}</h2>
-
-                  <span className="stat-description">
-                    {stat.description}
-                  </span>
+            <div className="card stat-card">
+              <div className="stat-top">
+                Monitored Websites
+                <div className="icon-tile blue">
+                  <Globe size={18} />
                 </div>
-              );
-            })}
+              </div>
+              <div className="stat-value">{sites.length}</div>
+              <div className="stat-note">
+                <b className="text-up">{operational}</b> responding right now
+              </div>
+            </div>
+
+            <div className="card stat-card">
+              <div className="stat-top">
+                Uptime (30 days)
+                <div className="icon-tile green">
+                  <CheckCircle2 size={18} />
+                </div>
+              </div>
+              <div className="stat-value">{formatPercent(uptimeNow)}</div>
+              <div className="stat-note">
+                {uptimeNow !== null && uptimePrev !== null ? (
+                  <>
+                    <b className={uptimeNow >= uptimePrev ? "text-up" : "text-down"}>
+                      {uptimeNow >= uptimePrev ? "▲" : "▼"}{" "}
+                      {Math.abs(uptimeNow - uptimePrev).toFixed(2)}%
+                    </b>{" "}
+                    vs previous 30 days
+                  </>
+                ) : (
+                  "Share of successful checks"
+                )}
+              </div>
+            </div>
+
+            <div className="card stat-card">
+              <div className="stat-top">
+                Avg. Response (24h)
+                <div className="icon-tile purple">
+                  <Clock size={18} />
+                </div>
+              </div>
+              <div className="stat-value">
+                {responseNow ?? "—"}
+                {responseNow !== null && <small>ms</small>}
+              </div>
+              <div className="stat-note">
+                {responseNow !== null && responsePrev !== null ? (
+                  <>
+                    <b className={responseNow <= responsePrev ? "text-up" : "text-down"}>
+                      {responseNow <= responsePrev ? "▼" : "▲"}{" "}
+                      {Math.abs(responseNow - responsePrev)} ms
+                    </b>{" "}
+                    vs previous 24h
+                  </>
+                ) : (
+                  "Across successful checks"
+                )}
+              </div>
+            </div>
+
+            <div className="card stat-card">
+              <div className="stat-top">
+                Active Incidents
+                <div className="icon-tile red">
+                  <AlertTriangle size={18} />
+                </div>
+              </div>
+              <div className="stat-value">{down.length}</div>
+              <div className="stat-note">
+                {longest ? (
+                  <>
+                    <b className="text-down">{longest.siteName}</b> down for{" "}
+                    {formatDuration(incidentDuration(longest))}
+                  </>
+                ) : (
+                  "All websites are responding"
+                )}
+              </div>
+            </div>
           </div>
 
           <div className="dashboard-grid">
-            <section className="dashboard-panel chart-panel">
-              <div className="panel-header">
+            <section className="card">
+              <div className="card-header">
                 <div>
                   <h3>Response Time</h3>
-                  <p>Latest 7 website checks</p>
+                  <p>Average across all websites, milliseconds</p>
                 </div>
-
-                <span className="chart-unit">Milliseconds</span>
+                <div className="segmented">
+                  {(Object.keys(RANGES) as Range[]).map((key) => (
+                    <button
+                      key={key}
+                      className={range === key ? "active" : ""}
+                      onClick={() => setRange(key)}
+                    >
+                      {key}
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              <div className="chart-container">
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={responseData}>
-                    <defs>
-                      <linearGradient
-                        id="responseGradient"
-                        x1="0"
-                        y1="0"
-                        x2="0"
-                        y2="1"
-                      >
-                        <stop
-                          offset="0%"
-                          stopColor="#2563eb"
-                          stopOpacity={0.2}
-                        />
-                        <stop
-                          offset="100%"
-                          stopColor="#2563eb"
-                          stopOpacity={0}
-                        />
-                      </linearGradient>
-                    </defs>
-
-                    <CartesianGrid
-                      strokeDasharray="3 3"
-                      vertical={false}
-                      stroke="#e8edf3"
-                    />
-
-                    <XAxis
-                      dataKey="time"
-                      axisLine={false}
-                      tickLine={false}
-                      tick={{ fill: "#94a3b8", fontSize: 12 }}
-                    />
-
-                    <YAxis
-                      axisLine={false}
-                      tickLine={false}
-                      tick={{ fill: "#94a3b8", fontSize: 12 }}
-                    />
-
-                    <Tooltip />
-
-                    <Area
-                      type="monotone"
-                      dataKey="response"
-                      stroke="#2563eb"
-                      strokeWidth={2}
-                      fill="url(#responseGradient)"
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
+              <div className="chart-body">
+                {hasChartData ? (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={chartData}>
+                      <defs>
+                        <linearGradient id="responseGradient" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#3b82f6" stopOpacity={0.25} />
+                          <stop offset="100%" stopColor="#3b82f6" stopOpacity={0} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="var(--border)" />
+                      <XAxis
+                        dataKey="time"
+                        type="number"
+                        scale="time"
+                        domain={["dataMin", "dataMax"]}
+                        tickFormatter={(t: number) => formatTick(t, range)}
+                        axisLine={false}
+                        tickLine={false}
+                        minTickGap={32}
+                        tick={{ fill: "var(--faint)", fontSize: 11 }}
+                      />
+                      <YAxis
+                        axisLine={false}
+                        tickLine={false}
+                        width={48}
+                        tick={{ fill: "var(--faint)", fontSize: 11 }}
+                      />
+                      <Tooltip
+                        content={<ChartTooltip range={range} />}
+                        cursor={{ stroke: "var(--faint)", strokeDasharray: "3 3" }}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="response"
+                        stroke="#3b82f6"
+                        strokeWidth={2.5}
+                        fill="url(#responseGradient)"
+                        connectNulls
+                        activeDot={{ r: 5, fill: "var(--surface)", stroke: "#3b82f6", strokeWidth: 2.5 }}
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="chart-empty">No successful checks in this period</div>
+                )}
               </div>
             </section>
 
-            <section className="dashboard-panel websites-panel">
-              <div className="panel-header">
+            <section className="card">
+              <div className="card-header">
                 <div>
-                  <h3>Monitored Websites</h3>
-                  <p>Recent website activity</p>
+                  <h3>Websites status</h3>
+                  <p>Last 26 checks</p>
                 </div>
+                <Link to="/websites" className="link-button">
+                  View all
+                </Link>
               </div>
 
-              <div className="websites-list">
-                {latestResults.length === 0 ? (
-                  <p>No websites found.</p>
-                ) : (
-                  latestResults.map((website) => {
-                    const isOperational = isSuccessful(website.latest);
-
-                    const status = !website.latest
-                      ? "No data"
-                      : isOperational
-                        ? "Operational"
-                        : "Down";
-
-                    const response = !website.latest
-                      ? "No checks"
-                      : website.latest.error_message
-                        ? "Error"
-                        : website.latest.status_code === null
-                          ? "No response"
-                          : `${website.latest.response_time_ms} ms`;
-
-                    return (
-                      <div className="website-row" key={website.id}>
-                        <div className="website-info">
-                          <strong>{website.name}</strong>
-
-                          <a
-                            href={website.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                          >
-                            {website.url}
-                          </a>
-
-                          <span className="last-checked">
-                            {website.latest
-                              ? `Last checked: ${formatLastChecked(
-                                  website.latest.checked_at
-                                )}`
-                              : "Not checked yet"}
-                          </span>
-                        </div>
-
-                        <div className="website-status">
-                          <span
-                            className={`status-badge ${
-                              status === "Down"
-                                ? "down"
-                                : status === "Operational"
-                                  ? "operational"
-                                  : ""
-                            }`}
-                          >
-                            {status}
-                          </span>
-
-                          <span className="response-time">
-                            {response}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
+              <div className="status-list">
+                {rows.map(({ site, checks, latest, status }) => (
+                  <div className="status-row" key={site.id}>
+                    <StatusDot status={status} />
+                    <div style={{ minWidth: 0 }}>
+                      <div className="site-name">{site.name}</div>
+                      <UptimeBar checks={checks} slots={26} compact />
+                    </div>
+                    <div className="status-meta">
+                      {!latest
+                        ? "No checks"
+                        : status === "down"
+                          ? <span className="text-down">Down</span>
+                          : `${latest.response_time_ms} ms`}
+                      <small>{formatPercent(uptimePercent(checks))}</small>
+                    </div>
+                  </div>
+                ))}
               </div>
             </section>
           </div>
         </>
       )}
+
+      <Toast toast={toast} onClose={closeToast} />
     </div>
   );
 }
