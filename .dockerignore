@@ -1,2 +1,11 @@
 .git
+.github
 .gitignore
+.env
+.env.*
+token.txt
+coverage.out
+screenshots
+frontend
+tests
+*.md

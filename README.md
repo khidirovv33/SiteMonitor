@@ -176,17 +176,45 @@ Use your own credentials and verify the required variables against the applicati
 
 ### 3. Start the application
 
-Build and start the containers:
+Build and start everything — database, migrations, API and website:
 
 ```bash
 docker compose up -d --build
 ```
+
+| Service | Address | What it does |
+| --- | --- | --- |
+| `web` | http://localhost:3000 | The website (nginx). It forwards `/api/` to the API, so the browser uses one address and needs no CORS setup |
+| `api` | http://localhost:8080 | The Go API, started after migrations finish |
+| `migrate` | — | Applies `migrations/` and exits |
+| `postgres` | localhost:5433 | PostgreSQL 17 |
 
 Check running containers:
 
 ```bash
 docker compose ps
 ```
+
+Ports can be changed with `WEB_PORT`, `API_PORT` and `DB_PUBLISHED_PORT` in `.env`. The database is kept in the Docker volume `sitemonitor_postgres_data`; set `POSTGRES_VOLUME` to use a volume you already have. `.env.example` lists every variable.
+
+#### Deploying to a server
+
+1. Install Docker on the server and clone the repository.
+2. Create `.env` with a strong `DB_PASSWORD` and a `JWT_SECRET` from `openssl rand -hex 32`.
+3. Run `docker compose up -d --build`.
+4. Put HTTPS in front of the `web` port (for example Caddy, Traefik or nginx with Let's Encrypt), and keep ports 8080 and 5433 closed in the firewall: the website reaches the API inside Docker.
+
+#### Frontend development
+
+For live reload, run the API (`docker compose up -d api` or `go run ./cmd/api`) and start Vite:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Vite serves the site on http://localhost:5173 and calls the API at `http://localhost:8080` unless `VITE_API_URL` says otherwise.
 
 ### 4. Run tests
 
@@ -222,6 +250,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on every pull request and on pu
 
 - **Backend:** build, `go vet`, all migrations up, down and up again on PostgreSQL 17, then every Go test including the integration tests.
 - **Frontend:** `npm ci`, ESLint, Vitest, then the type check and production build.
+- **Docker:** builds both images, starts the whole stack with `docker compose`, and checks that the website and the API behind it answer.
 
 ## History API
 
