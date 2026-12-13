@@ -28,6 +28,16 @@ export const siteService = {
     });
   },
 
+  // Ручная проверка сайта: сохраняет новый результат проверки.
+  check(id: number): Promise<unknown> {
+    return apiRequest<unknown>(`/sites/${id}/check`, { method: "POST" });
+  },
+
+  // Проверка доступности URL перед добавлением (без сохранения).
+  probe(url: string): Promise<{ status: number; duration_ms: number }> {
+    return apiRequest(`/check?url=${encodeURIComponent(url)}`);
+  },
+
   delete(id: number): Promise<void> {
     return apiRequest<void>(`/sites/${id}`, {
       method: "DELETE",

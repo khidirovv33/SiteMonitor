@@ -12,3 +12,18 @@ type CheckResultResponse struct {
 	ErrorMessage   *string   `json:"error_message"`
 	CheckedAt      time.Time `json:"checked_at"`
 }
+
+type CheckResultCountsResponse struct {
+	All     int `json:"all"`
+	Success int `json:"success"`
+	Failed  int `json:"failed"`
+}
+
+// CheckResultPageResponse — страница истории проверок.
+type CheckResultPageResponse struct {
+	Items    []CheckResultResponse     `json:"items"`
+	Total    int                       `json:"total"`
+	Page     int                       `json:"page"`
+	PageSize int                       `json:"page_size"`
+	Counts   CheckResultCountsResponse `json:"counts"`
+}

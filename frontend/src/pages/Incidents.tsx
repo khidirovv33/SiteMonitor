@@ -1,239 +1,310 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
-    AlertTriangle,
-    Globe,
-    Clock,
-    ChevronDown,
-    ChevronUp,
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  ExternalLink,
+  RefreshCw,
+  ShieldCheck,
+  Zap,
 } from "lucide-react";
-import { checkResultService } from "../services/checkResultService";
-import type { CheckResult } from "../types/checkResult";
 
-// Получаем последнюю проверку каждого сайта
-function getLatestChecks(results: CheckResult[]) {
-    const latestChecks = new Map<number, CheckResult>();
+import { siteService } from "../services/siteService";
+import { statsService } from "../services/statsService";
+import {
+  EmptyState,
+  ErrorBanner,
+  SkeletonRows,
+  Toast,
+  type ToastData,
+} from "../components/ui";
+import {
+  describeError,
+  formatDuration,
+  incidentDuration,
+  type Incident,
+} from "../utils/monitoring";
+import { usePolling } from "../utils/usePolling";
 
-    for (const result of results) {
-        const current = latestChecks.get(result.site_id);
+type Tab = "active" | "resolved" | "all";
 
-        if (
-            !current ||
-            new Date(result.checked_at) > new Date(current.checked_at)
-        ) {
-            latestChecks.set(result.site_id, result);
-        }
-    }
+const DAY = 24 * 60 * 60 * 1000;
 
-    return Array.from(latestChecks.values());
-}
+function formatWhen(date: string) {
+  const d = new Date(date);
+  const today = new Date();
+  const yesterday = new Date(Date.now() - DAY);
+  const time = d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
 
-// Определяем тип ошибки
-function getErrorType(message: string | null) {
-    if (!message) return "Connection failed";
-
-    const lowerMessage = message.toLowerCase();
-
-    if (
-        lowerMessage.includes("no such host") ||
-        lowerMessage.includes("lookup")
-    ) {
-        return "DNS resolution failed";
-    }
-
-    if (
-        lowerMessage.includes("timeout") ||
-        lowerMessage.includes("deadline exceeded")
-    ) {
-        return "Connection timeout";
-    }
-
-    if (
-        lowerMessage.includes("connection refused")
-    ) {
-        return "Connection refused";
-    }
-
-    return "Connection failed";
-}
-
-// Понятное описание ошибки
-function getErrorDescription(errorType: string) {
-    switch (errorType) {
-        case "DNS resolution failed":
-            return "The domain name could not be resolved.";
-
-        case "Connection timeout":
-            return "The server did not respond within the allowed time.";
-
-        case "Connection refused":
-            return "The server refused the connection.";
-
-        default:
-            return "The website could not be reached.";
-    }
+  if (d.toDateString() === today.toDateString()) return `Today ${time}`;
+  if (d.toDateString() === yesterday.toDateString()) return `Yesterday ${time}`;
+  return `${d.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" })}, ${time}`;
 }
 
 function Incidents() {
-    const [results, setResults] = useState<CheckResult[]>([]);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState("");
-    const [expandedIncident, setExpandedIncident] = useState<number | null>(
-        null
-    );
+  const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [tab, setTab] = useState<Tab>("active");
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [checkingSite, setCheckingSite] = useState<number | null>(null);
+  const [toast, setToast] = useState<ToastData | null>(null);
+  const closeToast = useCallback(() => setToast(null), []);
 
-    // Загружаем историю проверок
-    useEffect(() => {
-        async function loadIncidents() {
-            try {
-                const data = await checkResultService.getAll();
-                setResults(data);
-            } catch (err) {
-                setError(
-                    err instanceof Error
-                        ? err.message
-                        : "Не удалось загрузить инциденты"
-                );
-            } finally {
-                setLoading(false);
-            }
-        }
+  const [now, setNow] = useState(() => Date.now());
 
-        void loadIncidents();
-    }, []);
+  // Состояние меняется только в колбэках промиса, после ответа API.
+  const load = useCallback(
+    () =>
+      // Инциденты за 60 дней: 30 для статистики и 30 для сравнения.
+      statsService
+        .incidents({ from: new Date(Date.now() - 60 * DAY) })
+        .then((data) => {
+          setIncidents(data);
+          setNow(Date.now());
+          setError("");
+        })
+        .catch((err) =>
+          setError(err instanceof Error ? err.message : "Could not load incidents."),
+        )
+        .finally(() => setLoading(false)),
+    [],
+  );
 
-    // Получаем последние проверки каждого сайта
-    const latestChecks = getLatestChecks(results);
+  useEffect(() => {
+    load();
+  }, [load]);
 
-    // Оставляем только сайты с ошибками
-    const incidents = latestChecks.filter(
-        (result) =>
-            result.status_code === null ||
-            result.status_code < 200 ||
-            result.status_code >= 400 ||
-            Boolean(result.error_message)
-    );
+  // Данные обновляются раз в минуту, пока вкладка открыта.
+  usePolling(load);
 
-    return (
-        <div className="dashboard">
-            <div className="page-header">
-                <div>
-                    <h1>Incidents</h1>
-                    <p>Monitor and manage website incidents.</p>
-                </div>
-            </div>
+  const active = incidents.filter((i) => i.end === null);
+  const resolved = incidents.filter((i) => i.end !== null);
 
-            {loading && <p>Loading incidents...</p>}
+  // Статистика за последние 30 дней.
+  const last30 = incidents.filter((i) => new Date(i.start).getTime() >= now - 30 * DAY);
+  const prev30 = incidents.filter((i) => {
+    const t = new Date(i.start).getTime();
+    return t >= now - 60 * DAY && t < now - 30 * DAY;
+  });
+  const resolved30 = last30.filter((i) => i.end !== null);
+  const mttr =
+    resolved30.length > 0
+      ? resolved30.reduce((sum, i) => sum + incidentDuration(i), 0) / resolved30.length
+      : null;
+  const downtime = last30.reduce((sum, i) => sum + incidentDuration(i), 0);
+  const diff = last30.length - prev30.length;
 
-            {error && <div className="auth-error">{error}</div>}
+  const shown = tab === "active" ? active : tab === "resolved" ? resolved : incidents;
 
-            {!loading && !error && incidents.length === 0 && (
-                <div className="empty-state">
-                    <AlertTriangle size={42} />
-                    <h3>No active incidents</h3>
-                    <p>All monitored websites are operational.</p>
-                </div>
-            )}
+  async function recheck(incident: Incident) {
+    setCheckingSite(incident.siteId);
+    try {
+      await siteService.check(incident.siteId);
+      await load();
+      setToast({ type: "success", title: "Check finished", description: incident.siteName });
+    } catch (err) {
+      setToast({
+        type: "error",
+        title: "Check failed",
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setCheckingSite(null);
+    }
+  }
 
-            {!loading && !error && incidents.length > 0 && (
-                <div className="websites-list">
-                    {incidents.map((incident) => {
-                        const errorType = getErrorType(
-                            incident.error_message
-                        );
-
-                        const isExpanded =
-                            expandedIncident === incident.id;
-
-                        return (
-                            <div
-                                className="website-row incident-card"
-                                key={incident.id}
-                            >
-                                <div className="website-info">
-                                    <div className="incident-title">
-                                        <AlertTriangle
-                                            size={20}
-                                            color="#ef4444"
-                                        />
-                                        <strong>{incident.site_name}</strong>
-                                    </div>
-
-                                    <p className="incident-url">
-                                        <Globe size={14} />
-                                        <a
-                                            href={incident.site_url}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                        >
-                                            {incident.site_url}
-                                        </a>
-                                    </p>
-
-                                    <div className="incident-details">
-                                        <span>
-                                            <Clock size={14} />
-                                            Detected:{" "}
-                                            {new Date(
-                                                incident.checked_at
-                                            ).toLocaleString("ru-RU")}
-                                        </span>
-
-                                        <span>
-                                            Response:{" "}
-                                            {incident.response_time_ms} ms
-                                        </span>
-                                    </div>
-
-                                    <div className="incident-error">
-                                        <strong>{errorType}</strong>
-                                        <p>
-                                            {getErrorDescription(errorType)}
-                                        </p>
-                                    </div>
-
-                                    <button
-                                        className="incident-expand"
-                                        onClick={() =>
-                                            setExpandedIncident(
-                                                isExpanded
-                                                    ? null
-                                                    : incident.id
-                                            )
-                                        }
-                                    >
-                                        {isExpanded ? (
-                                            <>
-                                                Hide technical details
-                                                <ChevronUp size={16} />
-                                            </>
-                                        ) : (
-                                            <>
-                                                Show technical details
-                                                <ChevronDown size={16} />
-                                            </>
-                                        )}
-                                    </button>
-
-                                    {isExpanded && (
-                                        <div className="incident-technical">
-                                            {incident.error_message ||
-                                                "No additional error details."}
-                                        </div>
-                                    )}
-                                </div>
-
-                                <div className="website-status">
-                                    <span className="status-badge down">
-                                        DOWN
-                                    </span>
-                                </div>
-                            </div>
-                        );
-                    })}
-                </div>
-            )}
+  return (
+    <div>
+      <div className="page-header">
+        <div>
+          <h1>Incidents</h1>
+          <p>Monitor and manage website incidents.</p>
         </div>
-    );
+
+        <div className="segmented">
+          <button className={tab === "active" ? "active" : ""} onClick={() => setTab("active")}>
+            Active · {active.length}
+          </button>
+          <button className={tab === "resolved" ? "active" : ""} onClick={() => setTab("resolved")}>
+            Resolved · {resolved.length}
+          </button>
+          <button className={tab === "all" ? "active" : ""} onClick={() => setTab("all")}>
+            All
+          </button>
+        </div>
+      </div>
+
+      {error && <ErrorBanner message={error} />}
+
+      {/* Если данные не загрузились, показываем только ошибку. */}
+      {!loading && !(error && incidents.length === 0) && (
+        <div className="stats-grid three">
+          <div className="card stat-card">
+            <div className="stat-top">
+              Incidents (30 days)
+              <div className="icon-tile red">
+                <AlertTriangle size={18} />
+              </div>
+            </div>
+            <div className="stat-value">{last30.length}</div>
+            <div className="stat-note">
+              {diff === 0 ? (
+                "Same as previous period"
+              ) : (
+                <>
+                  <b className={diff < 0 ? "text-up" : "text-down"}>
+                    {diff < 0 ? "▼" : "▲"} {Math.abs(diff)}
+                  </b>{" "}
+                  vs previous period
+                </>
+              )}
+            </div>
+          </div>
+
+          <div className="card stat-card">
+            <div className="stat-top">
+              Mean time to recovery
+              <div className="icon-tile purple">
+                <Clock size={18} />
+              </div>
+            </div>
+            <div className="stat-value">{mttr === null ? "—" : formatDuration(mttr)}</div>
+            <div className="stat-note">Average downtime per resolved incident</div>
+          </div>
+
+          <div className="card stat-card">
+            <div className="stat-top">
+              Total downtime
+              <div className="icon-tile blue">
+                <Zap size={18} />
+              </div>
+            </div>
+            <div className="stat-value">{downtime === 0 ? "0 min" : formatDuration(downtime)}</div>
+            <div className="stat-note">Across all websites, last 30 days</div>
+          </div>
+        </div>
+      )}
+
+      {!(error && incidents.length === 0) && (
+      <div className="card">
+        <div className="card-header">
+          <div>
+            <h3>Timeline</h3>
+            <p>Last 60 days, latest first</p>
+          </div>
+        </div>
+
+        {loading ? (
+          <SkeletonRows rows={4} />
+        ) : shown.length === 0 ? (
+          <EmptyState
+            icon={<ShieldCheck size={26} />}
+            title={tab === "resolved" ? "No resolved incidents" : "No active incidents"}
+            description={
+              tab === "resolved"
+                ? "Incidents that recover will be listed here."
+                : "All monitored websites are operational."
+            }
+          />
+        ) : (
+          <div className="timeline">
+            {shown.map((incident) => {
+              const isActive = incident.end === null;
+              const isOpen = expanded === incident.key;
+
+              return (
+                <div className="incident" key={incident.key}>
+                  <div className="incident-rail">
+                    <div className={`icon-tile ${isActive ? "red" : "green"}`}>
+                      {isActive ? <AlertTriangle size={18} /> : <Check size={18} />}
+                    </div>
+                  </div>
+
+                  <div className="incident-body">
+                    <div className="incident-head">
+                      <span className="incident-title">
+                        {incident.siteName}: {describeError(incident.lastError)}
+                      </span>
+
+                      {isActive ? (
+                        <span className="badge badge-down">
+                          <span className="dot dot-down" />
+                          Ongoing · {formatDuration(incidentDuration(incident))}
+                        </span>
+                      ) : (
+                        <span className="badge badge-up">Resolved</span>
+                      )}
+
+                      {isActive && (
+                        <div className="header-actions">
+                          <a
+                            className="btn btn-secondary btn-sm"
+                            href={incident.siteUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            <ExternalLink size={14} />
+                            Open site
+                          </a>
+                          <button
+                            className="btn btn-primary btn-sm"
+                            onClick={() => recheck(incident)}
+                            disabled={checkingSite !== null}
+                          >
+                            <RefreshCw
+                              size={14}
+                              className={checkingSite === incident.siteId ? "spin" : ""}
+                            />
+                            Check again
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="incident-meta">
+                      <span>{incident.siteUrl}</span>
+                      <span>
+                        {formatWhen(incident.start)}
+                        {incident.end && ` → ${formatWhen(incident.end)}`}
+                      </span>
+                      {!isActive && (
+                        <span>Duration {formatDuration(incidentDuration(incident))}</span>
+                      )}
+                      <span>
+                        {incident.failedChecks} failed check
+                        {incident.failedChecks === 1 ? "" : "s"}
+                      </span>
+                      <button
+                        className="link-button"
+                        onClick={() => setExpanded(isOpen ? null : incident.key)}
+                      >
+                        {isOpen ? "Hide details" : "Technical details"}
+                        {isOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                      </button>
+                    </div>
+
+                    {isOpen && (
+                      <div className="incident-error code">
+                        {incident.lastError.status_code !== null &&
+                          `HTTP ${incident.lastError.status_code} — `}
+                        {incident.lastError.error_message || "No additional error details."}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+      )}
+
+      <Toast toast={toast} onClose={closeToast} />
+    </div>
+  );
 }
 
 export default Incidents;

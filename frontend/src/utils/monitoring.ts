@@ -1,0 +1,128 @@
+import type { CheckResult } from "../types/checkResult";
+
+// Порог, после которого успешный ответ считается медленным.
+export const SLOW_RESPONSE_MS = 1000;
+
+export type SiteStatus = "up" | "slow" | "down" | "unknown";
+
+// Проверка успешна, если сайт ответил кодом 2xx/3xx без ошибки.
+export function isSuccessful(result?: CheckResult | null): boolean {
+  return Boolean(
+    result &&
+      result.status_code !== null &&
+      result.status_code >= 200 &&
+      result.status_code < 400 &&
+      !result.error_message,
+  );
+}
+
+export function getStatus(result?: CheckResult | null): SiteStatus {
+  if (!result) return "unknown";
+  if (!isSuccessful(result)) return "down";
+  if (result.response_time_ms >= SLOW_RESPONSE_MS) return "slow";
+  return "up";
+}
+
+// Процент успешных проверок или null, если проверок нет.
+export function uptimePercent(results: CheckResult[]): number | null {
+  if (results.length === 0) return null;
+  const ok = results.filter(isSuccessful).length;
+  return (ok / results.length) * 100;
+}
+
+export function formatPercent(value: number | null): string {
+  if (value === null) return "—";
+  return value === 100 ? "100%" : `${value.toFixed(2)}%`;
+}
+
+export function formatMs(ms: number): string {
+  return `${ms.toLocaleString("ru-RU")} ms`;
+}
+
+export function formatDuration(ms: number): string {
+  const minutes = Math.max(1, Math.round(ms / 60000));
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours < 24) return rest ? `${hours}h ${rest}m` : `${hours}h`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ${hours % 24}h`;
+}
+
+export function timeAgo(date: string): string {
+  const seconds = Math.round((Date.now() - new Date(date).getTime()) / 1000);
+  if (seconds < 60) return `${Math.max(seconds, 0)} s ago`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.round(hours / 24);
+  return `${days} d ago`;
+}
+
+export function formatDateTime(date: string): string {
+  return new Date(date).toLocaleString("ru-RU", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+}
+
+export function hostname(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
+
+// Короткое объяснение ошибки проверки.
+export function describeError(result: CheckResult): string {
+  const message = (result.error_message ?? "").toLowerCase();
+
+  if (message.includes("no such host") || message.includes("lookup")) {
+    return "DNS resolution failed";
+  }
+  if (message.includes("timeout") || message.includes("deadline exceeded")) {
+    return "Connection timeout";
+  }
+  if (message.includes("connection refused")) {
+    return "Connection refused";
+  }
+  if (message.includes("certificate") || message.includes("tls")) {
+    return "SSL / TLS error";
+  }
+  if (result.status_code !== null && result.status_code >= 400) {
+    return `HTTP ${result.status_code}`;
+  }
+  return "Connection failed";
+}
+
+export interface Incident {
+  key: string;
+  siteId: number;
+  siteName: string;
+  siteUrl: string;
+  start: string;
+  end: string | null; // null — инцидент ещё идёт
+  failedChecks: number;
+  lastError: CheckResult;
+}
+
+export function incidentDuration(incident: Incident): number {
+  const end = incident.end ? new Date(incident.end).getTime() : Date.now();
+  return end - new Date(incident.start).getTime();
+}
+
+// Сохраняет файл, полученный с сервера.
+export function saveFile(filename: string, blob: Blob) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = filename;
+  link.click();
+  // Ссылку освобождаем после того, как браузер начал скачивание.
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}

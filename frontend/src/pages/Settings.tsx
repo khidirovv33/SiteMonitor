@@ -1,78 +1,92 @@
-import { useEffect, useState } from "react";
-import { Save, Settings as SettingsIcon } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Activity, BellRing, Check, Moon, Palette, Sun } from "lucide-react";
+
+import { settingsService, type UserSettings } from "../services/settingsService";
 import {
-  settingsService,
-  type UserSettings,
-} from "../services/settingsService";
+  ErrorBanner,
+  SkeletonRows,
+  Toast,
+  type ToastData,
+} from "../components/ui";
+import { useTheme } from "../utils/session";
+
+type Section = "monitoring" | "appearance";
+
+const INTERVALS = [
+  { value: 1, label: "1 min", note: "Fastest" },
+  { value: 5, label: "5 min", note: "Recommended" },
+  { value: 15, label: "15 min" },
+  { value: 30, label: "30 min" },
+  { value: 60, label: "1 hour" },
+];
 
 function Settings() {
-  const [settings, setSettings] = useState<UserSettings>({
-    check_interval_minutes: 5,
-    request_timeout_seconds: 10,
-    notifications_enabled: true,
-  });
+  const { theme, setTheme } = useTheme();
 
+  const [section, setSection] = useState<Section>("monitoring");
+  const [settings, setSettings] = useState<UserSettings | null>(null);
+  const [saved, setSaved] = useState<UserSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
+  const [toast, setToast] = useState<ToastData | null>(null);
+  const closeToast = useCallback(() => setToast(null), []);
 
   useEffect(() => {
-    async function loadSettings() {
-      try {
-        const data = await settingsService.get();
+    settingsService
+      .get()
+      .then((data) => {
         setSettings(data);
-      } catch (err) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Не удалось загрузить настройки",
-        );
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    void loadSettings();
+        setSaved(data);
+      })
+      .catch((err) =>
+        setError(err instanceof Error ? err.message : "Could not load settings."),
+      )
+      .finally(() => setLoading(false));
   }, []);
 
-  function handleChange<K extends keyof UserSettings>(
-    field: K,
-    value: UserSettings[K],
-  ) {
-    setSettings((current) => ({
-      ...current,
-      [field]: value,
-    }));
+  function change<K extends keyof UserSettings>(field: K, value: UserSettings[K]) {
+    setSettings((current) => (current ? { ...current, [field]: value } : current));
   }
 
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  const dirty = JSON.stringify(settings) !== JSON.stringify(saved);
+
+  async function handleSave() {
+    if (!settings) return;
     setError("");
-    setSuccess("");
     setSaving(true);
 
     try {
       const updated = await settingsService.update(settings);
       setSettings(updated);
-      setSuccess("Настройки успешно сохранены");
+      setSaved(updated);
+      setToast({
+        type: "success",
+        title: "Settings saved",
+        description: "New values apply to the next check.",
+      });
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Не удалось сохранить настройки",
-      );
+      setToast({
+        type: "error",
+        title: "Could not save settings",
+        description: err instanceof Error ? err.message : undefined,
+      });
     } finally {
       setSaving(false);
     }
   }
 
-  if (loading) {
-    return <div className="dashboard">Loading settings...</div>;
-  }
+  // Если сохранённый интервал не входит в список — показываем и его.
+  const intervals =
+    settings && !INTERVALS.some((i) => i.value === settings.check_interval_minutes)
+      ? [
+          ...INTERVALS,
+          { value: settings.check_interval_minutes, label: `${settings.check_interval_minutes} min`, note: "Current" },
+        ].sort((a, b) => a.value - b.value)
+      : INTERVALS;
 
   return (
-    <div className="dashboard">
+    <div>
       <div className="page-header">
         <div>
           <h1>Settings</h1>
@@ -80,91 +94,132 @@ function Settings() {
         </div>
       </div>
 
-      <form className="settings-form" onSubmit={handleSubmit}>
-        <div className="dashboard-panel">
-          <div className="panel-header">
-            <h3>
-              <SettingsIcon size={18} /> Monitoring settings
-            </h3>
-          </div>
-
-          <div className="form-group">
-            <label htmlFor="interval">
-              Check interval (minutes)
-            </label>
-            <input
-              id="interval"
-              type="number"
-              min="1"
-              max="60"
-              value={settings.check_interval_minutes}
-              onChange={(event) =>
-                handleChange(
-                  "check_interval_minutes",
-                  Number(event.target.value),
-                )
-              }
-              required
-            />
-            <span className="settings-hint">
-              How often websites should be checked.
-            </span>
-          </div>
-
-          <div className="form-group">
-            <label htmlFor="timeout">
-              Request timeout (seconds)
-            </label>
-            <input
-              id="timeout"
-              type="number"
-              min="1"
-              max="60"
-              value={settings.request_timeout_seconds}
-              onChange={(event) =>
-                handleChange(
-                  "request_timeout_seconds",
-                  Number(event.target.value),
-                )
-              }
-              required
-            />
-            <span className="settings-hint">
-              Maximum time to wait for a website response.
-            </span>
-          </div>
-
-          <div className="settings-toggle">
-            <div>
-              <strong>Notifications</strong>
-              <p>Enable or disable notifications.</p>
-            </div>
-
-            <input
-              type="checkbox"
-              checked={settings.notifications_enabled}
-              onChange={(event) =>
-                handleChange(
-                  "notifications_enabled",
-                  event.target.checked,
-                )
-              }
-            />
-          </div>
-
+      <div className="settings-layout">
+        <nav className="settings-nav">
           <button
-            className="add-site-button"
-            type="submit"
-            disabled={saving}
+            className={section === "monitoring" ? "active" : ""}
+            onClick={() => setSection("monitoring")}
           >
-            <Save size={16} />
-            {saving ? "Saving..." : "Save settings"}
+            <Activity size={18} />
+            Monitoring
           </button>
+          <button
+            className={section === "appearance" ? "active" : ""}
+            onClick={() => setSection("appearance")}
+          >
+            <Palette size={18} />
+            Appearance
+          </button>
+        </nav>
 
-          {error && <div className="auth-error">{error}</div>}
-          {success && <div className="auth-success">{success}</div>}
+        <div className="card">
+          {section === "appearance" ? (
+            <div className="settings-section" style={{ borderBottom: 0 }}>
+              <h3>Theme</h3>
+              <p>Choose how SiteMonitor looks on this device.</p>
+              <div className="option-grid two">
+                <button
+                  className={`option option-with-icon ${theme === "light" ? "active" : ""}`}
+                  onClick={() => setTheme("light")}
+                >
+                  <Sun size={16} /> Light
+                </button>
+                <button
+                  className={`option option-with-icon ${theme === "dark" ? "active" : ""}`}
+                  onClick={() => setTheme("dark")}
+                >
+                  <Moon size={16} /> Dark
+                </button>
+              </div>
+            </div>
+          ) : loading ? (
+            <SkeletonRows rows={4} />
+          ) : !settings ? (
+            <div className="settings-section" style={{ borderBottom: 0 }}>
+              <ErrorBanner message={error || "Settings are not available"} />
+            </div>
+          ) : (
+            <>
+              <div className="settings-section">
+                <h3>Check interval</h3>
+                <p>How often websites should be checked.</p>
+                <div className="option-grid">
+                  {intervals.map((option) => (
+                    <button
+                      key={option.value}
+                      className={`option ${settings.check_interval_minutes === option.value ? "active" : ""}`}
+                      onClick={() => change("check_interval_minutes", option.value)}
+                    >
+                      {option.label}
+                      {option.note && <small>{option.note}</small>}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="settings-section">
+                <h3>Request timeout</h3>
+                <p>Maximum time to wait for a website response.</p>
+                <div className="range-row">
+                  <input
+                    type="range"
+                    min={1}
+                    max={60}
+                    value={settings.request_timeout_seconds}
+                    onChange={(event) =>
+                      change("request_timeout_seconds", Number(event.target.value))
+                    }
+                    aria-label="Request timeout in seconds"
+                  />
+                  <b>{settings.request_timeout_seconds} s</b>
+                </div>
+              </div>
+
+              <div className="settings-section">
+                <h3>Notifications</h3>
+                <p>Alerts when a website goes down.</p>
+                <label className="toggle-row">
+                  <span className="toggle-label">
+                    <span className="icon-tile blue">
+                      <BellRing size={18} />
+                    </span>
+                    <span>
+                      <b>Downtime notifications</b>
+                      <small>Create a notification when a check fails</small>
+                    </span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    className="switch"
+                    checked={settings.notifications_enabled}
+                    onChange={(event) => change("notifications_enabled", event.target.checked)}
+                  />
+                </label>
+              </div>
+
+              <div className="settings-footer">
+                <button
+                  className="btn btn-secondary"
+                  onClick={() => setSettings(saved)}
+                  disabled={!dirty || saving}
+                >
+                  Cancel
+                </button>
+                <button
+                  className="btn btn-primary"
+                  onClick={handleSave}
+                  disabled={!dirty || saving}
+                >
+                  <Check size={16} />
+                  {saving ? "Saving..." : "Save settings"}
+                </button>
+              </div>
+            </>
+          )}
         </div>
-      </form>
+      </div>
+
+      <Toast toast={toast} onClose={closeToast} />
     </div>
   );
 }

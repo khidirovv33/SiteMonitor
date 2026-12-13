@@ -45,12 +45,14 @@ func New() (*App, error) {
 	checkResultRepo := repository.NewCheckResultRepository(db)
 	notificationRepo := repository.NewNotificationRepository(db)
 	userSettingsRepo := repository.NewUserSettingsRepository(db)
+	statsRepo := repository.NewStatsRepository(db)
 
 	userService := service.NewUserService(userRepo, cfg.JWTSecret)
 	siteService := service.NewSiteService(siteRepo)
 	checkResultService := service.NewCheckResultService(checkResultRepo)
 	notificationService := service.NewNotificationService(notificationRepo)
 	userSettingsService := service.NewUserSettingsService(userSettingsRepo)
+	statsService := service.NewStatsService(statsRepo)
 
 	monitoringService := monitoring.NewMonitoringService(
 		siteService,
@@ -63,6 +65,7 @@ func New() (*App, error) {
 	checkResultHandler := handler.NewCheckResultHandler(checkResultService, siteService)
 	notificationHandler := handler.NewNotificationHandler(notificationService)
 	userSettingsHandler := handler.NewUserSettingsHandler(userSettingsService)
+	statsHandler := handler.NewStatsHandler(statsService)
 
 	mux := http.NewServeMux()
 
@@ -80,6 +83,11 @@ func New() (*App, error) {
 	mux.Handle("PATCH /sites/{id}", middleware.AuthMiddleware(http.HandlerFunc(siteHandler.Update), cfg.JWTSecret))
 	mux.Handle("DELETE /sites/{id}", middleware.AuthMiddleware(http.HandlerFunc(siteHandler.Delete), cfg.JWTSecret))
 	mux.Handle("GET /check-results", middleware.AuthMiddleware(http.HandlerFunc(checkResultHandler.GetAllByUserID), cfg.JWTSecret))
+	mux.Handle("GET /check-results/search", middleware.AuthMiddleware(http.HandlerFunc(checkResultHandler.Search), cfg.JWTSecret))
+	mux.Handle("GET /check-results/export", middleware.AuthMiddleware(http.HandlerFunc(checkResultHandler.Export), cfg.JWTSecret))
+	mux.Handle("GET /stats/sites", middleware.AuthMiddleware(http.HandlerFunc(statsHandler.Sites), cfg.JWTSecret))
+	mux.Handle("GET /stats/overview", middleware.AuthMiddleware(http.HandlerFunc(statsHandler.Overview), cfg.JWTSecret))
+	mux.Handle("GET /incidents", middleware.AuthMiddleware(http.HandlerFunc(statsHandler.Incidents), cfg.JWTSecret))
 	mux.Handle("GET /notifications", middleware.AuthMiddleware(http.HandlerFunc(notificationHandler.GetAll), cfg.JWTSecret))
 	mux.Handle("GET /settings", middleware.AuthMiddleware(http.HandlerFunc(userSettingsHandler.Get), cfg.JWTSecret))
 	mux.Handle("PATCH /settings", middleware.AuthMiddleware(http.HandlerFunc(userSettingsHandler.Update), cfg.JWTSecret))

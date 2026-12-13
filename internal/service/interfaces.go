@@ -28,6 +28,8 @@ type CheckResultRepository interface {
 	GetBySiteID(ctx context.Context, siteID int) ([]model.CheckResult, error)
 	GetByID(ctx context.Context, id int) (*model.CheckResult, error)
 	GetAllByUserID(ctx context.Context, userID int64) ([]model.CheckResult, error)
+	Search(ctx context.Context, filter model.CheckResultFilter) ([]model.CheckResult, error)
+	Count(ctx context.Context, filter model.CheckResultFilter) (model.CheckResultCounts, error)
 }
 
 type NotificationRepository interface {

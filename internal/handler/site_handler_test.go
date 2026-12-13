@@ -87,6 +87,21 @@ func (m *mockCheckResultService) GetAllByUserID(
 	return nil, nil
 }
 
+func (m *mockCheckResultService) Search(
+	ctx context.Context,
+	filter model.CheckResultFilter,
+	page, pageSize int,
+) (*model.CheckResultPage, error) {
+	return &model.CheckResultPage{}, nil
+}
+
+func (m *mockCheckResultService) Export(
+	ctx context.Context,
+	filter model.CheckResultFilter,
+) ([]model.CheckResult, error) {
+	return nil, nil
+}
+
 // CREATE
 
 func TestSiteHandler_Create_Success(t *testing.T) {

@@ -206,6 +206,51 @@ Run all Go tests with:
 go test ./...
 ```
 
+## History API
+
+The history page filters and paginates on the server, so it loads one page however many checks are stored.
+
+| Endpoint | Description |
+| --- | --- |
+| `GET /check-results/search` | One page of the user's checks, newest first |
+| `GET /check-results/export` | The same selection as CSV (up to 50,000 rows) |
+
+Query parameters (all optional):
+
+- `site_id`: one website;
+- `result`: `success` or `failed` (a check succeeds on HTTP 2xx/3xx without an error);
+- `q`: text in the website name or URL, case-insensitive;
+- `from`: only checks from this time on (RFC 3339, e.g. `2026-12-06T10:00:00Z`);
+- `page` (from 1) and `page_size` (1–100, default 20); search only.
+
+Response of `/search`:
+
+```json
+{
+  "items": [{ "id": 1, "site_id": 3, "site_name": "Shop", "site_url": "https://shop.example",
+               "status_code": 503, "response_time_ms": 120, "error_message": null,
+               "checked_at": "2026-12-13T10:00:00Z" }],
+  "total": 27,
+  "page": 1,
+  "page_size": 20,
+  "counts": { "all": 400, "success": 373, "failed": 27 }
+}
+```
+
+`total` counts the rows matching every filter; `counts` ignores `result` so the UI can show a number on each filter button.
+
+## Summary API
+
+Dashboard, My Websites, Incidents and the sidebar counter use ready-made summaries, so no page downloads the full check history.
+
+| Endpoint | Description |
+| --- | --- |
+| `GET /stats/sites?recent=36` | The user's websites, each with its latest checks (newest first, `recent` 1–100, default 36) |
+| `GET /stats/overview?range=24h` | Uptime over 30 days and average response over 24 hours, each with the previous period; response-time chart for `24h` (hourly), `7d` (6-hour) or `30d` (daily) |
+| `GET /incidents?from=&active=true&limit=200` | Incidents (runs of consecutive failed checks) that were still going on after `from` (default: 60 days ago), newest first; `active=true` returns only ongoing ones |
+
+Incidents are found in SQL with window functions. For each website the query starts at its last successful check before `from`, so it does not scan the whole history and an incident that began earlier is still returned in full.
+
 ## Database
 
 SiteMonitor uses PostgreSQL to store application data, including:
