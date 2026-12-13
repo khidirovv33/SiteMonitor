@@ -2,9 +2,11 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
+	"time"
 
-	"sitemonitor/internal/service"
+	"sitemonitor/internal/netguard"
 )
 
 type CheckSiteResponse struct {
@@ -12,29 +14,39 @@ type CheckSiteResponse struct {
 	DurationMS int64 `json:"duration_ms"`
 }
 
+// checkClient connects only to public addresses: without that, anyone could
+// make the server call its own network (the database, cloud metadata).
+var checkClient = netguard.NewClient(5 * time.Second)
+
+// CheckSiteHandler checks one URL once. It needs a signed-in user.
 func CheckSiteHandler(w http.ResponseWriter, r *http.Request) {
-
-	url := r.URL.Query().Get("url")
-
-	if url == "" {
-		http.Error(w, "Параметр url обязателен", http.StatusBadRequest)
-		return
-	}
-
-	status, duration, err := service.CheckSite(url)
-
+	target, err := netguard.ValidateURL(r.URL.Query().Get("url"))
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
 
-	result := CheckSiteResponse{
-		Status:     status,
-		DurationMS: duration,
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, target.String(), nil)
+	if err != nil {
+		http.Error(w, netguard.ErrInvalidURL.Error(), http.StatusBadRequest)
+		return
 	}
 
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(result)
+	start := time.Now()
+	resp, err := checkClient.Do(req)
+	if errors.Is(err, netguard.ErrForbiddenAddress) {
+		http.Error(w, netguard.ErrForbiddenAddress.Error(), http.StatusBadRequest)
+		return
+	}
+	if err != nil {
+		http.Error(w, "сайт не ответил", http.StatusBadGateway)
+		return
+	}
+	resp.Body.Close()
 
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(CheckSiteResponse{
+		Status:     resp.StatusCode,
+		DurationMS: time.Since(start).Milliseconds(),
+	})
 }

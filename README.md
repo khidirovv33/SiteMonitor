@@ -289,6 +289,7 @@ The application includes several security-related mechanisms:
 - Password and secret configuration through environment variables.
 - Authentication middleware.
 - Git exclusion rules for sensitive local files.
+- `GET /check?url=...` (a one-off check of any URL) requires sign-in and connects only to public internet addresses: loopback, private networks, link-local addresses such as cloud metadata (`169.254.169.254`) and similar ranges are refused, including after DNS resolution and redirects (`internal/netguard`).
 
 ## Project Goals
 

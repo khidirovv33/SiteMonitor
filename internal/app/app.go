@@ -74,9 +74,9 @@ func New() (*App, error) {
 	mux.HandleFunc("POST /login", userHandler.Login)
 
 	mux.HandleFunc("GET /health", handler.HealthHandler)
-	mux.HandleFunc("GET /check", handler.CheckSiteHandler)
 
 	// Защищённые маршруты
+	mux.Handle("GET /check", middleware.AuthMiddleware(http.HandlerFunc(handler.CheckSiteHandler), cfg.JWTSecret))
 	mux.Handle("POST /sites", middleware.AuthMiddleware(http.HandlerFunc(siteHandler.Create), cfg.JWTSecret))
 	mux.Handle("GET /sites", middleware.AuthMiddleware(http.HandlerFunc(siteHandler.GetAllByUserID), cfg.JWTSecret))
 	mux.Handle("GET /sites/{id}", middleware.AuthMiddleware(http.HandlerFunc(siteHandler.GetByID), cfg.JWTSecret))
