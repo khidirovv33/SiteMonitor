@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (Go)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: sitemonitor_test
+          POSTGRES_USER: sitemonitor
+          POSTGRES_PASSWORD: sitemonitor
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sitemonitor -d sitemonitor_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://sitemonitor:sitemonitor@localhost:5432/sitemonitor_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Apply migrations
+        run: >-
+          docker run --rm --network host
+          -v "$PWD/migrations:/migrations:ro"
+          migrate/migrate
+          -path /migrations -database "$TEST_DATABASE_URL" up
+
+      - name: Check that migrations roll back
+        run: |
+          docker run --rm --network host -v "$PWD/migrations:/migrations:ro" \
+            migrate/migrate -path /migrations -database "$TEST_DATABASE_URL" down -all
+          docker run --rm --network host -v "$PWD/migrations:/migrations:ro" \
+            migrate/migrate -path /migrations -database "$TEST_DATABASE_URL" up
+
+      - name: Test
+        # Integration tests share one database, so packages run one at a time.
+        run: go test -p 1 -count=1 ./...
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - name: Type-check and build
+        run: npm run build

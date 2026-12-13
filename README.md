@@ -163,8 +163,12 @@ DB_PORT=5432
 DB_USER=your_database_user
 DB_PASSWORD=your_database_password
 DB_NAME=sitemonitor
-JWT_SECRET=your_secure_jwt_secret
+JWT_SECRET=a_random_string_of_at_least_32_characters
+CORS_ORIGINS=http://localhost:5173
 ```
+
+- `JWT_SECRET` is required and must be at least 32 characters; the API refuses to start otherwise. Generate one with `openssl rand -hex 32`.
+- `CORS_ORIGINS` is a comma-separated list of frontend addresses allowed to call the API, for example `https://monitor.example.com`. When it is empty, only `http://localhost:5173` (the Vite dev server) is allowed.
 
 Use your own credentials and verify the required variables against the application configuration before starting the services.
 
@@ -205,6 +209,19 @@ Run all Go tests with:
 ```bash
 go test ./...
 ```
+
+Integration tests run only when `TEST_DATABASE_URL` points at a migrated database named `sitemonitor_test`. They share that database, so run packages one at a time:
+
+```bash
+TEST_DATABASE_URL=postgres://user:password@localhost:5433/sitemonitor_test?sslmode=disable go test -p 1 ./...
+```
+
+## Continuous integration
+
+GitHub Actions (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `main` and `develop`:
+
+- **Backend:** build, `go vet`, all migrations up, down and up again on PostgreSQL 17, then every Go test including the integration tests.
+- **Frontend:** `npm ci`, ESLint, Vitest, then the type check and production build.
 
 ## History API
 

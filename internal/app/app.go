@@ -95,7 +95,7 @@ func New() (*App, error) {
 
 	return &App{
 		DB:                db,
-		Handler:           middleware.CORSMiddleware(mux),
+		Handler:           middleware.CORSMiddleware(mux, cfg.CORSOrigins),
 		MonitoringService: monitoringService,
 	}, nil
 }
